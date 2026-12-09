@@ -13,3 +13,13 @@ To bind a specific conversation:
 ```
 <$memeloopAgentChat agentId="your-agent-instance-id" mode="full" />
 ```
+
+!! Related conversations for a tiddler
+
+The existing widget reads the current tiddler's `memeloop-relatedChats` field as a Wiki list, for example `first-id [[conversation with spaces]] another-id`. It displays every entry in list order and uses the first conversation by default. An explicit `agentId` still overrides the embedded chat selection. An empty or missing list preserves the existing agent discovery behavior.
+
+To display a specific tiddler's conversations, use `<$memeloopAgentChat tiddler="Your tiddler" />`. Field edits and widget attribute changes refresh the list.
+
+Click a related conversation to open the host's Agent tab via `tidgi://agent?conversationId=...`. Desktop uses its existing deep-link service (including `tidgi-test` in test mode). Other Wiki hosts receive the ordinary link and must handle this URL in their existing navigation integration. The list remains available without Desktop AI services; an injected host adapter may implement `openConversation` for native navigation. Opening a link does not create or send a message.
+
+Ordinary notes automatically show a lightweight related-conversation list below their body when `memeloop-relatedChats` is nonempty. No per-note widget insertion is necessary. This ViewTemplate never mounts a chat controller. When the host exposes conversation metadata, links display the conversation name; otherwise they show a localized conversation number. The identifier remains in the link tooltip.

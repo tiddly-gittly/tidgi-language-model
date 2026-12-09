@@ -11,6 +11,7 @@ import type {
 
 import { resolveWikiAgentId } from './agentDiscovery';
 import { getWikiAgentHost, getWikiAgentObservables, type WikiAgentDesktopHost } from './hostEnvironment';
+import { buildConversationDeepLink } from './relatedChats';
 
 const MAX_AGENT_DEFINITIONS = 128;
 const MAX_MODEL_OPTIONS = 512;
@@ -22,6 +23,9 @@ const MAX_MODEL_OPTIONS = 512;
  */
 export interface WikiAgentHostAdapter {
   isReady(): boolean;
+  /** Optional native bridge; otherwise views use the ordinary deep link. */
+  openConversation?(conversationId: string): Promise<void>;
+  getConversationTitle?(conversationId: string): Promise<string | undefined>;
   resolveAgentTarget(requestedAgentId: string | undefined, options: { signal: AbortSignal }): Promise<AgentSessionTarget>;
   listAgentDefinitions(options: { signal: AbortSignal }): Promise<readonly AgentDefinition[]>;
   createAgent(definition: AgentDefinition, options: { signal: AbortSignal }): ReturnType<AgentInstanceClient['createAgent']>;
@@ -96,6 +100,20 @@ async function resolvedModelConfig(agentId: string, definitionId: string): Promi
 
 export function createDesktopWikiAgentHostAdapter(): WikiAgentHostAdapter {
   return {
+    async getConversationTitle(conversationId) {
+      const metadata = await serviceWindow()?.agentInstance?.getAgentMetadata(conversationId);
+      return metadata?.name || undefined;
+    },
+    ...(serviceWindow()?.deepLink
+      ? {
+        async openConversation(conversationId: string) {
+          const service = serviceWindow();
+          if (!service?.deepLink) throw new WikiAgentHostUnavailableError();
+          const isTest = await service.context?.get('isTest');
+          await service.deepLink.openDeepLink(buildConversationDeepLink(conversationId, isTest ? 'tidgi-test' : 'tidgi'));
+        },
+      }
+      : {}),
     isReady: () => {
       try {
         assertPluginHostReady();

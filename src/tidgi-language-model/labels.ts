@@ -1,6 +1,10 @@
 import type { ConversationTimelineMessageRole } from 'memeloop';
 
 export interface WikiAgentLabels {
+  relatedChats: string;
+  conversationNumber: (number: number) => string;
+  defaultConversation: string;
+  conversationOpenFailed: string;
   agent: string;
   agentControls: string;
   selectAgent: string;
@@ -68,6 +72,10 @@ type SupportedLocale = 'en' | 'fr' | 'ja' | 'ru' | 'zh-Hans' | 'zh-Hant';
 
 const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
   en: {
+    relatedChats: 'Related conversations',
+    conversationNumber: number => `Conversation ${number}`,
+    defaultConversation: 'Default',
+    conversationOpenFailed: 'The conversation could not be opened.',
     agent: 'Agent',
     agentControls: 'Agent controls',
     selectAgent: 'Agent',
@@ -131,6 +139,10 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     answered: 'Answered',
   },
   fr: {
+    relatedChats: 'Conversations associées',
+    conversationNumber: number => `Conversation ${number}`,
+    defaultConversation: 'Par défaut',
+    conversationOpenFailed: 'Impossible d’ouvrir la conversation.',
     agent: 'Agent',
     agentControls: 'Commandes de l’agent',
     selectAgent: 'Agent',
@@ -194,6 +206,10 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     answered: 'Répondu',
   },
   ja: {
+    relatedChats: '関連する会話',
+    conversationNumber: number => `会話 ${number}`,
+    defaultConversation: '既定',
+    conversationOpenFailed: '会話を開けませんでした。',
     agent: 'エージェント',
     agentControls: 'エージェント操作',
     selectAgent: 'エージェント',
@@ -257,6 +273,10 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     answered: '回答済み',
   },
   ru: {
+    relatedChats: 'Связанные беседы',
+    conversationNumber: number => `Беседа ${number}`,
+    defaultConversation: 'По умолчанию',
+    conversationOpenFailed: 'Не удалось открыть беседу.',
     agent: 'Агент',
     agentControls: 'Управление агентом',
     selectAgent: 'Агент',
@@ -320,6 +340,10 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     answered: 'Отвечено',
   },
   'zh-Hans': {
+    relatedChats: '相关会话',
+    conversationNumber: number => `会话 ${number}`,
+    defaultConversation: '默认',
+    conversationOpenFailed: '无法打开此会话。',
     agent: '智能体',
     agentControls: '智能体控制',
     selectAgent: '智能体',
@@ -383,6 +407,10 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     answered: '已回答',
   },
   'zh-Hant': {
+    relatedChats: '相關對話',
+    conversationNumber: number => `對話 ${number}`,
+    defaultConversation: '預設',
+    conversationOpenFailed: '無法開啟此對話。',
     agent: '智慧體',
     agentControls: '智慧體控制',
     selectAgent: '智慧體',

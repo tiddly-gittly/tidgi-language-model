@@ -145,3 +145,9 @@ type: text/css
     scroll-behavior: auto !important;
   }
 }
+
+.memeloop-tw-host { flex-direction: column; }
+.memeloop-tw-related-chats { padding: 0.5rem; overflow-wrap: anywhere; }
+.memeloop-tw-related-chats ol { padding-inline-start: 1.5rem; margin-block: 0.25rem; }
+.memeloop-tw-related-chats a { display: inline-block; padding-block: 0.3rem; }
+.memeloop-tw-related-chats [role="alert"] { display: block; }

@@ -5,7 +5,9 @@
 if ($tw.browser) {
   const components = require('$:/plugins/linonetwo/tidgi-language-model/components.js') as {
     MemeLoopAgentChatWidget: unknown;
+    MemeLoopRelatedChatsWidget: unknown;
   };
   const pluginExports = module.exports as Record<string, unknown>;
   pluginExports.memeloopAgentChat = components.MemeLoopAgentChatWidget;
+  pluginExports.memeloopRelatedChats = components.MemeLoopRelatedChatsWidget;
 }

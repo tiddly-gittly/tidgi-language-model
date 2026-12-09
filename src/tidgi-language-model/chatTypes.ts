@@ -4,6 +4,7 @@ import type { WikiAgentColorScheme } from './presentation';
 
 export interface MemeLoopAgentChatProps {
   agentId?: string;
+  relatedChats?: readonly string[];
   colorScheme?: WikiAgentColorScheme;
   hostAdapter?: WikiAgentHostAdapter;
   language?: string;

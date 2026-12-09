@@ -10,6 +10,8 @@ import { createDesktopWikiAgentHostAdapter, type WikiAgentHostAdapter } from './
 import { createWikiAgentConversationClient, createWikiAgentInstanceClient, createWikiConversationTimelineClient } from './hostBindings';
 import { getWikiAgentLabels } from './labels';
 import { resolveWikiAgentColorScheme, resolveWikiAgentDirection } from './presentation';
+import { readRelatedChats } from './relatedChats';
+import { RelatedChats } from './relatedChatsView';
 
 function useWikiAgentTarget(
   requestedAgentId: string | undefined,
@@ -72,6 +74,7 @@ function HostUnavailable({ hostAdapter, labels, mode }: { hostAdapter: WikiAgent
 
 function MemeLoopWikiChat({
   agentId,
+  relatedChats = [],
   colorScheme = 'light',
   hostAdapter: injectedHostAdapter,
   language = navigator.language,
@@ -85,10 +88,11 @@ function MemeLoopWikiChat({
     [colorScheme, direction],
   );
   const labels = getWikiAgentLabels(language);
-  const [selectedAgentId, setSelectedAgentId] = useState(agentId);
+  const defaultAgentId = agentId || relatedChats[0];
+  const [selectedAgentId, setSelectedAgentId] = useState(defaultAgentId);
   useEffect(() => {
-    setSelectedAgentId(agentId);
-  }, [agentId]);
+    setSelectedAgentId(defaultAgentId);
+  }, [defaultAgentId]);
   const controller = useMemo(() =>
     new AgentSessionController({
       agentInstanceClient: createWikiAgentInstanceClient(),
@@ -130,6 +134,7 @@ function MemeLoopWikiChat({
   return (
     <ThemeProvider theme={theme}>
       <div className='memeloop-tw-host' data-color-scheme={colorScheme} data-testid={`memeloop-wiki-agent-${mode}`} dir={direction} lang={localeLanguageTag(language)}>
+        <RelatedChats conversationIds={relatedChats} hostAdapter={hostAdapter} labels={labels} />
         {content}
       </div>
     </ThemeProvider>
@@ -149,22 +154,42 @@ function wikiPresentationProps(): Pick<MemeLoopAgentChatProps, 'colorScheme' | '
 
 class MemeLoopAgentChatWidget extends Widget<MemeLoopAgentChatProps> {
   reactComponent = MemeLoopWikiChat;
+  private relatedTiddlerTitle = '';
+  private currentRelatedTiddler(): string {
+    return this.getAttribute('tiddler', this.getVariable('currentTiddler'));
+  }
   getProps = (): MemeLoopAgentChatProps => ({
     agentId: this.getAttribute('agentId'),
+    relatedChats: readRelatedChats($tw.wiki, this.relatedTiddlerTitle = this.currentRelatedTiddler()),
     mode: this.getAttribute('mode', 'full') === 'sidebar' ? 'sidebar' : 'full',
     parentWidget: this,
     ...wikiPresentationProps(),
   });
 
   refresh(changedTiddlers: Record<string, unknown>): boolean {
+    const changedAttributes = this.computeAttributes();
+    const currentTitle = this.currentRelatedTiddler();
+    const relatedChanged = currentTitle !== this.relatedTiddlerTitle || Object.hasOwn(changedTiddlers, currentTitle);
     const paletteTitle = $tw.wiki.getTiddlerText('$:/palette', '$:/palettes/Vanilla');
     const presentationChanged = ['$:/language', '$:/palette', '$:/info/tidgi/workspaceName', '$:/SiteTitle', paletteTitle]
       .some(title => Object.hasOwn(changedTiddlers, title));
-    if (!presentationChanged) return false;
+    if (!presentationChanged && !relatedChanged && Object.keys(changedAttributes).length === 0) return false;
     this.refreshSelf();
     return true;
   }
 }
 
+/** Notes mount only the navigation list, never the embedded chat controllers. */
+function MemeLoopRelatedChats({ relatedChats = [], hostAdapter: injectedHostAdapter, language = navigator.language }: MemeLoopAgentChatProps) {
+  const hostAdapter = useMemo(() => injectedHostAdapter ?? createDesktopWikiAgentHostAdapter(), [injectedHostAdapter]);
+  return <RelatedChats conversationIds={relatedChats} hostAdapter={hostAdapter} labels={getWikiAgentLabels(language)} />;
+}
+
+class MemeLoopRelatedChatsWidget extends MemeLoopAgentChatWidget {
+  reactComponent = MemeLoopRelatedChats;
+}
+
 const pluginExports = module.exports as Record<string, unknown>;
 pluginExports.MemeLoopAgentChatWidget = MemeLoopAgentChatWidget;
+
+pluginExports.MemeLoopRelatedChatsWidget = MemeLoopRelatedChatsWidget;

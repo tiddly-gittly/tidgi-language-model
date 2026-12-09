@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -33,9 +34,20 @@ for (
   }
 }
 
+const relatedLists = new Map([['Source', ['first', 'second']], ['Other', ['third']]]);
+const wiki = {
+  getTiddlerList(title, field) {
+    assert.equal(field, 'memeloop-relatedChats');
+    return relatedLists.get(title) ?? [];
+  },
+  getTiddlerText(_title, fallback) { return fallback; },
+  getTiddler() { return undefined; },
+};
 const module = { exports: {} };
 try {
   runInNewContext(components, {
+    $tw: { wiki },
+    navigator: dom.window.navigator,
     AbortController,
     DOMException,
     HTMLElement: dom.window.HTMLElement,
@@ -73,3 +85,41 @@ try {
 if (typeof module.exports.MemeLoopAgentChatWidget !== 'function') {
   throw new Error('components.js smoke test did not expose MemeLoopAgentChatWidget');
 }
+
+// Exercise the actual emitted widget against TiddlyWiki refresh notifications.
+const widget = new module.exports.MemeLoopAgentChatWidget();
+let currentTiddler = 'Source';
+let attributes = {};
+let changedAttributes = {};
+let refreshCount = 0;
+widget.getVariable = () => currentTiddler;
+widget.getAttribute = (name, fallback) => attributes[name] ?? fallback;
+widget.computeAttributes = () => changedAttributes;
+widget.refreshSelf = () => { refreshCount++; widget.getProps(); };
+assert.deepEqual(Array.from(widget.getProps().relatedChats), ['first', 'second']);
+assert.equal(widget.refresh({ Unrelated: {} }), false);
+relatedLists.set('Source', ['new-default', 'first', 'second']);
+assert.equal(widget.refresh({ Source: {} }), true);
+assert.deepEqual(Array.from(widget.getProps().relatedChats), ['new-default', 'first', 'second']);
+currentTiddler = 'Other';
+assert.equal(widget.refresh({}), true);
+assert.deepEqual(Array.from(widget.getProps().relatedChats), ['third']);
+attributes = { tiddler: 'Source', agentId: 'explicit' };
+changedAttributes = { tiddler: true, agentId: true };
+assert.equal(widget.refresh({}), true);
+assert.equal(widget.getProps().agentId, 'explicit');
+assert.deepEqual(Array.from(widget.getProps().relatedChats), ['new-default', 'first', 'second']);
+assert.equal(refreshCount, 3);
+
+const noteWidget = new module.exports.MemeLoopRelatedChatsWidget();
+const React = nodeRequire('react');
+const { renderToStaticMarkup } = nodeRequire('react-dom/server');
+const noteMarkup = renderToStaticMarkup(React.createElement(noteWidget.reactComponent, { relatedChats: ['first', 'second'], language: 'en' }));
+assert.match(noteMarkup, /memeloop-tw-related-chats/);
+assert.match(noteMarkup, /conversationId=first/);
+assert.match(noteMarkup, /Conversation 1/);
+assert.doesNotMatch(noteMarkup, /memeloop-tw-chat--/);
+assert.equal(renderToStaticMarkup(React.createElement(noteWidget.reactComponent, { relatedChats: [], language: 'en' })), '');
+const noteTemplate = tiddlers['$:/plugins/linonetwo/tidgi-language-model/RelatedChats'];
+assert.ok(noteTemplate?.tags.includes('$:/tags/ViewTemplate'));
+assert.match(noteTemplate.text, /memeloopRelatedChats/);

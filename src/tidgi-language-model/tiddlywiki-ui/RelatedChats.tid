@@ -1,0 +1,7 @@
+title: $:/plugins/linonetwo/tidgi-language-model/RelatedChats
+tags: $:/tags/ViewTemplate
+list-after: $:/core/ui/ViewTemplate/body
+
+<$list filter="[<currentTiddler>has[memeloop-relatedChats]]" variable="relatedChatsTiddler">
+<$memeloopRelatedChats tiddler=<<relatedChatsTiddler>> />
+</$list>
