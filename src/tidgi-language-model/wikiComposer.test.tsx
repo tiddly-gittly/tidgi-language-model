@@ -82,6 +82,27 @@ describe('Wiki composer', () => {
     });
   });
 
+  it('refreshes the embedded composer when another view changes this conversation workspace', () => {
+    const { hostAdapter } = setup();
+    const refresh = vi.fn();
+    const unsubscribe = vi.fn();
+    const subscribe = vi.fn((_listener: (change: { conversationId: string; workspaceId: string | null }) => void) => ({ unsubscribe }));
+    vi.stubGlobal('observables', {
+      agentInstance: {
+        conversationWorkspaceChanged$: { subscribe },
+        subscribeToAgentUpdates: () => ({ subscribe: () => ({ unsubscribe: vi.fn() }) }),
+      },
+    });
+    const dispose = hostAdapter.composer!.subscribe('chat', 'current', refresh);
+    const emit = subscribe.mock.calls[0][0];
+    emit({ conversationId: 'other', workspaceId: 'here' });
+    expect(refresh).not.toHaveBeenCalled();
+    emit({ conversationId: 'chat', workspaceId: null });
+    expect(refresh).toHaveBeenCalledOnce();
+    dispose();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
   it('switches a standalone Wiki conversation by scope and workflow keys without any tab APIs', async () => {
     const { browser, definition, hostAdapter } = setup();
     const call = { signal: new AbortController().signal };

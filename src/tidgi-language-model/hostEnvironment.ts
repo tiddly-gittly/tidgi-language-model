@@ -151,6 +151,7 @@ export interface WikiAgentDesktopObservables {
   agentDefinition?: { workflowChanged$: WikiAgentObservable<string> };
   deviceNetwork?: { devices$: WikiAgentObservable<readonly Device[]> };
   agentInstance?: {
+    conversationWorkspaceChanged$?: WikiAgentObservable<{ conversationId: string; workspaceId: string | null }>;
     subscribeToAgentUpdates(agentId: string): WikiAgentObservable<AgentRuntimeView | undefined>;
     subscribeToConversationUpdates(conversationId: string): WikiAgentObservable<AgentConversationUpdate>;
   };

@@ -350,6 +350,9 @@ function desktopComposer(): WikiComposerHost {
     subscribe(conversationId, _definitionId, refresh) {
       const sources = getWikiAgentObservables();
       const workflow = sources?.agentDefinition?.workflowChanged$.subscribe(refresh);
+      const workspace = sources?.agentInstance?.conversationWorkspaceChanged$?.subscribe(change => {
+        if (change.conversationId === conversationId) refresh();
+      });
       let previousDevices: string | undefined;
       const devices = sources?.deviceNetwork?.devices$.subscribe(items => {
         const key = JSON.stringify(items.map(item => [item.peerId, item.displayName, item.trusted, item.capabilities.agentLoop]));
@@ -365,6 +368,7 @@ function desktopComposer(): WikiComposerHost {
       });
       return () => {
         workflow?.unsubscribe();
+        workspace?.unsubscribe();
         devices?.unsubscribe();
         agent?.unsubscribe();
       };
