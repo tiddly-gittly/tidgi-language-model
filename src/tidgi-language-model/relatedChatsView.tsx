@@ -3,10 +3,11 @@ import type { WikiAgentHostAdapter } from './hostAdapter';
 import type { WikiAgentLabels } from './labels';
 import { buildConversationDeepLink } from './relatedChats';
 
-export function RelatedChats({ conversationIds, hostAdapter, labels }: {
+export function RelatedChats({ conversationIds, hostAdapter, labels, onOpen }: {
   conversationIds: readonly string[];
   hostAdapter: WikiAgentHostAdapter;
   labels: WikiAgentLabels;
+  onOpen?: (conversationId: string) => void;
 }) {
   const [failedId, setFailedId] = useState<string>();
   const [titles, setTitles] = useState<Record<string, string>>({});
@@ -41,10 +42,15 @@ export function RelatedChats({ conversationIds, hostAdapter, labels }: {
           <li key={index}>
             <a
               href={buildConversationDeepLink(id)}
-              title={id}
               aria-current={index === 0 ? 'true' : undefined}
               onClick={event => {
-                if (!hostAdapter.openConversation || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                if (onOpen) {
+                  event.preventDefault();
+                  onOpen(id);
+                  return;
+                }
+                if (!hostAdapter.openConversation) return;
                 event.preventDefault();
                 setFailedId(undefined);
                 void hostAdapter.openConversation(id).catch((error: unknown) => {

@@ -19,7 +19,6 @@ describe('TidGi Language Model MemeLoop integration contract', () => {
     expect(read('tiddlywiki-ui/SidebarTab.tid')).toContain('<$memeloopAgentChat mode="sidebar" />');
     const widget = read('components.tsx');
     const boundChat = read('boundChat.tsx');
-    const selectors = read('selectors.tsx');
     expect(widget).toContain('AgentSessionProvider');
     expect(widget).toContain('ConversationTimelineWindowController');
     expect(widget).toContain('DEFAULT_RESIDENT_MESSAGE_LIMIT');
@@ -28,8 +27,6 @@ describe('TidGi Language Model MemeLoop integration contract', () => {
     expect(widget).not.toContain('AgentChatShell');
     expect(boundChat).toContain('AgentChatShell');
     expect(boundChat).toContain('useAgentSessionChatAdapter');
-    expect(boundChat).toContain('WikiAgentSelectors');
-    expect(selectors).toContain('projectModelOptions');
   });
 
   it('does not regress to the former unbounded plugin-owned pager', () => {

@@ -18,5 +18,5 @@ onlyBuiltDependencies:
   - svelte-preprocess
 
 minimumReleaseAgeExclude:
-  - '@memeloop/react-ui@0.2.4'
-  - memeloop@0.3.4
+  - '@memeloop/react-ui@0.2.23'
+  - memeloop@0.3.29

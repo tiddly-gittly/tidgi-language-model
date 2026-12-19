@@ -4,6 +4,7 @@ import { ConversationTimelineWindowController, DEFAULT_RESIDENT_CONTENT_BYTE_LIM
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { AgentSessionController, type AgentSessionTarget } from 'memeloop';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { IChangedTiddlers } from 'tiddlywiki';
 import { BoundMemeLoopWikiChat } from './boundChat';
 import type { MemeLoopAgentChatProps } from './chatTypes';
 import { createDesktopWikiAgentHostAdapter, type WikiAgentHostAdapter } from './hostAdapter';
@@ -12,6 +13,7 @@ import { getWikiAgentLabels } from './labels';
 import { resolveWikiAgentColorScheme, resolveWikiAgentDirection } from './presentation';
 import { readRelatedChats } from './relatedChats';
 import { RelatedChats } from './relatedChatsView';
+import { readSlots, slotsChanged } from './wikiSlots';
 
 function useWikiAgentTarget(
   requestedAgentId: string | undefined,
@@ -80,6 +82,7 @@ function MemeLoopWikiChat({
   language = navigator.language,
   mode = 'full',
   parentWidget,
+  slots,
 }: MemeLoopAgentChatProps) {
   const hostAdapter = useMemo(() => injectedHostAdapter ?? createDesktopWikiAgentHostAdapter(), [injectedHostAdapter]);
   const direction = resolveWikiAgentDirection(language);
@@ -126,6 +129,7 @@ function MemeLoopWikiChat({
           mode={mode}
           onAgentChange={setSelectedAgentId}
           parentWidget={parentWidget}
+          slots={slots}
           timelineController={timelineController}
         />
       </AgentSessionProvider>
@@ -134,7 +138,7 @@ function MemeLoopWikiChat({
   return (
     <ThemeProvider theme={theme}>
       <div className='memeloop-tw-host' data-color-scheme={colorScheme} data-testid={`memeloop-wiki-agent-${mode}`} dir={direction} lang={localeLanguageTag(language)}>
-        <RelatedChats conversationIds={relatedChats} hostAdapter={hostAdapter} labels={labels} />
+        <RelatedChats conversationIds={relatedChats} hostAdapter={hostAdapter} labels={labels} onOpen={setSelectedAgentId} />
         {content}
       </div>
     </ThemeProvider>
@@ -154,6 +158,7 @@ function wikiPresentationProps(): Pick<MemeLoopAgentChatProps, 'colorScheme' | '
 
 class MemeLoopAgentChatWidget extends Widget<MemeLoopAgentChatProps> {
   reactComponent = MemeLoopWikiChat;
+  private slots = readSlots($tw.wiki);
   private relatedTiddlerTitle = '';
   private currentRelatedTiddler(): string {
     return this.getAttribute('tiddler', this.getVariable('currentTiddler'));
@@ -163,26 +168,38 @@ class MemeLoopAgentChatWidget extends Widget<MemeLoopAgentChatProps> {
     relatedChats: readRelatedChats($tw.wiki, this.relatedTiddlerTitle = this.currentRelatedTiddler()),
     mode: this.getAttribute('mode', 'full') === 'sidebar' ? 'sidebar' : 'full',
     parentWidget: this,
+    slots: this.slots,
     ...wikiPresentationProps(),
   });
 
-  refresh(changedTiddlers: Record<string, unknown>): boolean {
+  refresh(changedTiddlers: IChangedTiddlers): boolean {
     const changedAttributes = this.computeAttributes();
     const currentTitle = this.currentRelatedTiddler();
     const relatedChanged = currentTitle !== this.relatedTiddlerTitle || Object.hasOwn(changedTiddlers, currentTitle);
     const paletteTitle = $tw.wiki.getTiddlerText('$:/palette', '$:/palettes/Vanilla');
     const presentationChanged = ['$:/language', '$:/palette', '$:/info/tidgi/workspaceName', '$:/SiteTitle', paletteTitle]
       .some(title => Object.hasOwn(changedTiddlers, title));
-    if (!presentationChanged && !relatedChanged && Object.keys(changedAttributes).length === 0) return false;
+    const refreshSlots = slotsChanged($tw.wiki, this.slots, changedTiddlers);
+    if (refreshSlots) this.slots = readSlots($tw.wiki);
+    const refreshed = this.refreshChildren(changedTiddlers);
+    if (!refreshSlots && !presentationChanged && !relatedChanged && Object.keys(changedAttributes).length === 0) return refreshed;
     this.refreshSelf();
     return true;
   }
 }
 
 /** Notes mount only the navigation list, never the embedded chat controllers. */
-function MemeLoopRelatedChats({ relatedChats = [], hostAdapter: injectedHostAdapter, language = navigator.language }: MemeLoopAgentChatProps) {
+function MemeLoopRelatedChats(props: MemeLoopAgentChatProps) {
+  const { relatedChats = [], hostAdapter: injectedHostAdapter, language = navigator.language } = props;
+  const [selected, setSelected] = useState<string>();
   const hostAdapter = useMemo(() => injectedHostAdapter ?? createDesktopWikiAgentHostAdapter(), [injectedHostAdapter]);
-  return <RelatedChats conversationIds={relatedChats} hostAdapter={hostAdapter} labels={getWikiAgentLabels(language)} />;
+  const labels = getWikiAgentLabels(language);
+  return (
+    <>
+      <RelatedChats conversationIds={relatedChats} hostAdapter={hostAdapter} labels={labels} onOpen={id => { setSelected(id === selected ? undefined : id); }} />
+      {selected && relatedChats.includes(selected) && <MemeLoopWikiChat {...props} hostAdapter={hostAdapter} relatedChats={[]} agentId={selected} />}
+    </>
+  );
 }
 
 class MemeLoopRelatedChatsWidget extends MemeLoopAgentChatWidget {

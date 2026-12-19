@@ -3,6 +3,7 @@ import {
   ConversationTimelineWindowController,
   DEFAULT_RESIDENT_CONTENT_BYTE_LIMIT,
   DEFAULT_RESIDENT_MESSAGE_LIMIT,
+  RenderedMessageContent,
   type WebMemeLoopChatAdapter,
   type WebSelectedAttachmentBatch,
 } from '@memeloop/react-ui/chat';
@@ -16,7 +17,11 @@ import { createFileAttachmentSource, createSecureBrowserUuid, resolveAskQuestion
 import { formatTimelineMessage, getWikiAgentLabels, resolveWikiAgentLocale } from './labels';
 import { wikiAgentI18n } from './localization';
 import { localizeAgentRunError } from './localizeAgentRunError';
-import { WikiAgentSelectors } from './selectors';
+import { useWikiComposer } from './selectors';
+import { wikiChatExtensions } from './wikiSlots';
+import { getWikiAgentHost } from './hostEnvironment';
+import { wikiMessagePorts } from './wikiMessagePorts';
+import { WikiHistory } from './wikiHistory';
 
 export function BoundMemeLoopWikiChat({
   conversationId,
@@ -25,8 +30,9 @@ export function BoundMemeLoopWikiChat({
   mode,
   onAgentChange,
   parentWidget,
+  slots,
   timelineController,
-}: Required<Pick<MemeLoopAgentChatProps, 'language' | 'mode'>> & Pick<MemeLoopAgentChatProps, 'parentWidget'> & {
+}: Required<Pick<MemeLoopAgentChatProps, 'language' | 'mode'>> & Pick<MemeLoopAgentChatProps, 'parentWidget' | 'slots'> & {
   conversationId: string;
   hostAdapter: WikiAgentHostAdapter;
   onAgentChange: (agentId: string) => void;
@@ -39,6 +45,7 @@ export function BoundMemeLoopWikiChat({
   const labels = getWikiAgentLabels(language);
   const translator = useMemo(() => wikiAgentI18n.getFixedT(locale, 'agent'), [locale]);
   const adapterOptions = useMemo(() => ({
+    ...wikiMessagePorts(getWikiAgentHost()?.agentInstance),
     conversationId,
     timelineController,
     createId: createSecureBrowserUuid,
@@ -48,12 +55,30 @@ export function BoundMemeLoopWikiChat({
     },
   }), [conversationId, hostAdapter, timelineController]);
   const baseAdapter = useAgentSessionChatAdapter(adapterOptions);
+  const composer = useWikiComposer({
+    conversationId,
+    definitionId: snapshot.agent?.agentDefId || 'memeloop:general-assistant',
+    hostAdapter,
+    disabled: baseAdapter.isRunning,
+    language,
+    labels,
+  });
+  const extensions = useMemo(() => wikiChatExtensions(parentWidget, slots, conversationId), [parentWidget, slots, conversationId]);
   const adapter = useMemo((): WebMemeLoopChatAdapter => ({
     ...baseAdapter,
+    sendModes: composer.sendModes,
+    defaultSendMode: composer.defaultSendMode,
+    onOpenToolConversation: reference => { onAgentChange(reference.conversationId); },
+    participants: {
+      agent: { id: conversationId, conversationId, name: snapshot.agent?.name || labels.agent, avatarUrl: snapshot.agent?.avatarUrl },
+      onOpen: participant => {
+        if (participant.conversationId) onAgentChange(participant.conversationId);
+      },
+    },
     resolveAskQuestion: (questionId, answer) => resolveAskQuestion(conversationId, questionId, answer),
     residentContentByteLimit: DEFAULT_RESIDENT_CONTENT_BYTE_LIMIT,
     residentMessageLimit: DEFAULT_RESIDENT_MESSAGE_LIMIT,
-  }), [baseAdapter, conversationId]);
+  }), [baseAdapter, conversationId, composer.sendModes, composer.defaultSendMode, onAgentChange, labels.agent, snapshot.agent?.name, snapshot.agent?.avatarUrl]);
   const selectAttachments = useCallback((batch: WebSelectedAttachmentBatch) => {
     setAttachments(current => nextAttachmentSelection(current, batch));
   }, []);
@@ -79,27 +104,53 @@ export function BoundMemeLoopWikiChat({
       ...(runError.settingTarget === undefined ? {} : { actionLabel: labels.configure, actionId: 'open-external-api-settings' }),
     };
   }, [labels.configErrorTitle, labels.configure, translator]);
-  const currentDefinitionId = snapshot.agent?.agentDefId || 'memeloop:general-assistant';
+  const renderHtml = useCallback((text: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    return Promise.resolve($tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki', text, { parentWidget }));
+  }, [parentWidget]);
 
   return (
     <div className={`memeloop-tw-chat memeloop-tw-chat--${mode}`}>
       <AgentChatShell
         adapter={adapter}
-        header={{ title: snapshot.agent?.name || labels.agent }}
+        header={{
+          navigation: <WikiHistory conversationId={conversationId} onOpen={onAgentChange} language={language} />,
+          title: snapshot.agent?.name || labels.agent,
+          editTitleLabel: labels.editTitle,
+          onTitleChange: async name => {
+            await getWikiAgentHost()?.agentInstance?.updateAgent(conversationId, { name });
+          },
+          actions: extensions.slot('ChatHeader'),
+        }}
         toolbar={{
-          primary: (
-            <WikiAgentSelectors
-              agentId={conversationId}
-              currentDefinitionId={currentDefinitionId}
-              disabled={adapter.isRunning}
-              hostAdapter={hostAdapter}
-              labels={labels}
-              onAgentChange={onAgentChange}
-            />
-          ),
+          ...composer.toolbar,
+          primary: <>{extensions.slot('ChatToolbar')}{composer.toolbar.primary}{extensions.slot('ComposerSelectors')}</>,
           loading: adapter.isLoading,
           status: snapshot.agent?.status.progress ? <span className='memeloop-tw-chat__status'>{snapshot.agent.status.progress}</span> : undefined,
         }}
+        footer={extensions.slot('ComposerFooter')}
+        empty={extensions.slot('ChatEmpty')}
+        toolResultRenderers={extensions.toolResultRenderers}
+        renderMessageContent={(message, isUser, streaming) =>
+          extensions.decorate(message, (
+            <RenderedMessageContent
+              message={message}
+              isUser={isUser}
+              isStreaming={streaming}
+              preferredFormat='wikitext'
+              renderHtml={renderHtml}
+              onInternalLink={title => parentWidget?.dispatchEvent({ type: 'tm-navigate', navigateTo: title })}
+            />
+          ), streaming)}
+        attachmentSelector={{
+          actions: [...composer.actions, ...extensions.actions],
+          loadOptions: signal => {
+            signal.throwIfAborted();
+            return Promise.resolve($tw.wiki.filterTiddlers('[all[tiddlers]!is[system]!is[draft]]').map(tiddlerTitle => ({ id: tiddlerTitle, workspaceName, tiddlerTitle })));
+          },
+          labels: { addAttachment: labels.actions, addFile: labels.addFile, searchPlaceholder: labels.search, noOptions: labels.noOptions },
+        }}
+        dialogs={composer.dialogs}
         resolveErrorPresentation={resolveErrorPresentation}
         genericErrorPresentation={{ title: labels.configErrorTitle, message: labels.genericError }}
         onErrorAction={async presentation => {
@@ -136,6 +187,7 @@ export function BoundMemeLoopWikiChat({
           input: labels.composerInput,
           send: labels.send,
           cancel: labels.cancel,
+          continueConversation: labels.continueConversation,
           addFile: labels.addFile,
           removeFile: labels.removeFile,
           removeTiddler: labels.removeTiddler,
@@ -144,8 +196,7 @@ export function BoundMemeLoopWikiChat({
           navigation: labels.timelineNavigation,
           message: (index, total, role) => formatTimelineMessage(index, total, role, locale),
           compacted: labels.compacted,
-          loadEarlier: labels.loadEarlier,
-          loadLater: labels.loadLater,
+          backToLatest: labels.backToLatest,
           seek: labels.seek,
           close: labels.close,
           newMessages: labels.newMessages,

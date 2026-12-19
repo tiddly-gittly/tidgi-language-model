@@ -1,0 +1,136 @@
+import type { AgentDeviceRpcRunTurnRequest, RemoteAgentExecuteRequest } from 'memeloop';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createWikiAgentConversationClient, createWikiAgentInstanceClient } from './hostBindings';
+
+function desktop() {
+  const conversationId = 'chat';
+  const handle = { conversationId, requestId: 'request', turnId: 'turn', runId: 'run', state: 'accepted' };
+  const instance = {
+    getAgentMetadata: vi.fn().mockResolvedValue({ id: conversationId, agentDefId: 'def' }),
+    prepareAgentDeviceRpcRunTurnForRenderer: vi.fn(async (request: RemoteAgentExecuteRequest) => ({
+      kind: 'success', value: { ...request.provenance, message: request.message },
+    })),
+    executeAgentRunForRenderer: vi.fn(async (request: AgentDeviceRpcRunTurnRequest) => ({
+      kind: 'success', value: Object.assign(handle, { requestId: request.requestId, turnId: request.turnId }),
+    })),
+    continueAgentConversation: vi.fn().mockResolvedValue(handle),
+    getAgentRunStatus: vi.fn(async () => ({ ...handle, state: 'completed' })),
+    cancelAgentRun: vi.fn().mockResolvedValue(true),
+    cancelAgent: vi.fn(),
+  };
+  Object.defineProperty(window.service, 'agentInstance', { value: instance, configurable: true });
+  const controller = new AbortController();
+  const client = createWikiAgentConversationClient();
+  const send = () => client.sendMessage(conversationId, 'hello', undefined, undefined, { signal: controller.signal, sendMode: 'queue' });
+  return { instance, controller, handle, client, send };
+}
+
+afterEach(() => {
+  window.service = {};
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('Wiki durable runs', () => {
+  it('forwards workflow delivery and removes every timer listener on normal completion', async () => {
+    vi.useFakeTimers();
+    const { instance, send, controller, handle } = desktop();
+    const add = vi.spyOn(AbortSignal.prototype, 'addEventListener');
+    const remove = vi.spyOn(AbortSignal.prototype, 'removeEventListener');
+    let polls = 0;
+    instance.getAgentRunStatus.mockImplementation(async () => ({ ...handle, state: ++polls > 20 ? 'completed' : 'running' }));
+    const result = send();
+    await vi.advanceTimersByTimeAsync(2100);
+    await result;
+    expect(instance.prepareAgentDeviceRpcRunTurnForRenderer).toHaveBeenCalledWith(expect.objectContaining({ sendMode: 'queue', target: { kind: 'local' } }));
+    expect(polls).toBe(21);
+    expect(add.mock.calls.length).toBeGreaterThan(0);
+    for (const [, listener] of add.mock.calls) expect(remove).toHaveBeenCalledWith('abort', listener);
+    controller.abort();
+    expect(instance.cancelAgentRun).not.toHaveBeenCalled();
+  });
+
+  it('remembers an explicit stop during admission without invoking conversation-wide cancellation', async () => {
+    const { instance, handle, send } = desktop();
+    instance.executeAgentRunForRenderer.mockImplementation(async request => {
+      await createWikiAgentInstanceClient().cancelAgent('chat');
+      return { kind: 'success', value: { ...handle, requestId: request.requestId, turnId: request.turnId } };
+    });
+    await expect(send()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(instance.cancelAgentRun).toHaveBeenCalledExactlyOnceWith('run');
+    expect(instance.cancelAgent).not.toHaveBeenCalled();
+  });
+
+  it('cancels a late accepted handle once, including when cancellation IPC fails', async () => {
+    const { instance, controller, handle, send } = desktop();
+    instance.executeAgentRunForRenderer.mockImplementation(async request => {
+      controller.abort();
+      return { kind: 'success', value: { ...handle, requestId: request.requestId, turnId: request.turnId } };
+    });
+    instance.cancelAgentRun.mockRejectedValue(new Error('disconnected'));
+    await expect(send()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(instance.cancelAgentRun).toHaveBeenCalledExactlyOnceWith('run');
+    expect(instance.getAgentRunStatus).not.toHaveBeenCalled();
+  });
+
+  it('stops an exact continuation run without cancelling the entire conversation', async () => {
+    vi.useFakeTimers();
+    const { client, instance, handle, controller } = desktop();
+    instance.getAgentRunStatus.mockResolvedValueOnce({ ...handle, state: 'running' });
+    const result = client.continueConversation!('chat', 'request', { signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(0);
+    await createWikiAgentInstanceClient().cancelAgent('chat');
+    expect(instance.cancelAgentRun).toHaveBeenCalledExactlyOnceWith('run');
+    expect(instance.cancelAgent).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    await result;
+  });
+
+  it('synchronizes only this conversation and admits and polls on the selected trusted device', async () => {
+    const { instance, send } = desktop();
+    instance.getAgentMetadata.mockResolvedValue({ id: 'chat', agentDefId: 'def', executionPeerId: 'remote' });
+    Object.assign(instance, { pinConversationModelConfig: vi.fn().mockResolvedValue(undefined) });
+    const syncWithDevice = vi.fn().mockResolvedValue({ complete: true });
+    let accepted: AgentDeviceRpcRunTurnRequest;
+    const sendRpc = vi.fn(async (_peer: string, method: string, request: AgentDeviceRpcRunTurnRequest) => {
+      if (method === 'memeloop.agent.runTurn') {
+        accepted = request;
+        return { ok: true, conversationId: request.conversationId, turnId: request.turnId, requestId: request.requestId, runId: 'remote-run', state: 'accepted' };
+      }
+      if (method === 'memeloop.agent.getRunStatus') {
+        return {
+          status: {
+            conversationId: 'chat', definitionId: 'def', turnId: accepted.turnId, requestId: accepted.requestId,
+            requestPeerId: 'self', payloadDigest: 'digest', runId: 'remote-run', state: 'completed', acceptedAt: 1, updatedAt: 2, finishedAt: 2,
+          },
+        };
+      }
+      throw new Error(method);
+    });
+    Object.assign(window.service, { deviceNetwork: {
+      getLocalIdentity: vi.fn().mockResolvedValue({ peerId: 'self' }),
+      listDevices: vi.fn().mockResolvedValue([{ peerId: 'remote', trusted: true, capabilities: { agentLoop: true } }]),
+      syncWithDevice, sendRpc, finishOperation: vi.fn().mockResolvedValue(undefined),
+    } });
+    await send();
+    expect(instance.executeAgentRunForRenderer).not.toHaveBeenCalled();
+    expect(instance.getAgentRunStatus).not.toHaveBeenCalled();
+    expect(syncWithDevice).toHaveBeenCalledTimes(2);
+    expect(syncWithDevice).toHaveBeenCalledWith('remote', expect.objectContaining({ conversationIds: ['chat'] }));
+    expect(sendRpc.mock.calls.map(([peer, method]) => [peer, method])).toEqual([
+      ['remote', 'memeloop.agent.runTurn'], ['remote', 'memeloop.agent.getRunStatus'],
+    ]);
+  });
+
+  it('never dispatches a prepared request after abort, or silently runs a remote selection locally', async () => {
+    const { instance, controller, send } = desktop();
+    instance.prepareAgentDeviceRpcRunTurnForRenderer.mockImplementationOnce(async request => {
+      controller.abort();
+      return { kind: 'success', value: { ...request.provenance, message: request.message } };
+    });
+    await expect(send()).rejects.toMatchObject({ name: 'AbortError' });
+    instance.getAgentMetadata.mockResolvedValue({ id: 'chat', agentDefId: 'def', executionPeerId: 'peer' });
+    await expect(createWikiAgentConversationClient().sendMessage('chat', 'hello')).rejects.toThrow('device_network_unavailable');
+    expect(instance.executeAgentRunForRenderer).not.toHaveBeenCalled();
+  });
+});

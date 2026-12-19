@@ -16,24 +16,84 @@ import type {
   AgentModelConfig,
   AgentRunError,
   AgentRuntimeView,
+  AttachmentReference,
   ConversationTimelinePage,
+  Device,
   GetConversationTimelinePageOptions,
+  GoalClient,
+  LoopScriptCapabilities,
   MemeLoopRunHandle,
   MemeLoopRunStatus,
   ModelCatalog,
   ProviderAccountConfig,
   RemoteAgentExecuteRequest,
 } from 'memeloop';
+import type { SharedModelAccount } from 'memeloop/device-network';
+
+export interface WikiWorkflow extends LoopScriptCapabilities {
+  workflowId?: string;
+  defaultSendMode?: string;
+}
+
+export interface WikiWorkflowChoice {
+  key: string;
+  definitionId: string;
+  assistant: string;
+  scriptName?: string;
+  builtinId?: string;
+}
+
+type WorkflowScope = { workspaceId?: string; workspaceName?: string };
+
+export interface WikiWorkspace {
+  id: string;
+  name: string;
+  wikiFolderLocation?: string;
+  isSubWiki?: boolean;
+  mainWikiID?: string;
+}
 
 export interface WikiAgentDesktopHost {
+  workspace?: { getWorkspacesAsList(): Promise<readonly WikiWorkspace[]> };
+  workspaceView?: { getActiveWikiWorkspaceId(): Promise<string | undefined> };
+  preference?: { get(key: 'agentSelectorStyle'): Promise<'dropdowns' | 'rings' | undefined> };
+  deviceNetwork?: {
+    getLocalIdentity(): Promise<{ peerId: string; deviceName: string }>;
+    listDevices(): Promise<readonly Device[]>;
+    listSharedModelAccounts(): Promise<readonly SharedModelAccount[]>;
+    sendRpc(peerId: string, method: string, parameters: unknown, options?: { operationId: string }): Promise<unknown>;
+    syncWithDevice(peerId: string, options: { conversationIds: string[]; operationId: string }): Promise<{ complete: boolean }>;
+    abortOperation(operationId: string): Promise<void>;
+    finishOperation(operationId: string): Promise<void>;
+  };
   agentDefinition?: {
+    getWorkflowChoices?(definitionId: string, scope: WorkflowScope): Promise<WikiWorkflowChoice[]>;
     getAgentDefs(): Promise<readonly AgentDefinition[]>;
     getAgentDef(definitionId: string): Promise<AgentDefinition | undefined>;
   };
-  agentInstance?: {
+  agentBrowser?: {
+    switchChatAssistant(request: {
+      tabId: null;
+      expectedConversationId: string;
+      expectedDefinitionId: string;
+      definitionId: string;
+      workflow: { currentKey: string; targetKey: string; scope: WorkflowScope };
+    }): Promise<{ agentId: string; agentDefinitionId: string }>;
+  };
+  agentInstance?: Partial<import('./wikiMessagePorts').WikiMessageService> & {
     getAgents(page: number, pageSize: number, filters: { closed: false }): Promise<readonly Pick<AgentRuntimeView, 'id'>[]>;
     createAgent(definitionId: string, options?: { preview?: boolean }): Promise<{ id: string }>;
     getAgentMetadata(agentId: string): Promise<AgentRuntimeView | undefined>;
+    getConversationWorkspace(conversationId: string): Promise<string | null | undefined>;
+    setConversationWorkspace(conversationId: string, workspaceId: string | null): Promise<void>;
+    setConversationExecutionPeer(conversationId: string, peerId: string): Promise<void>;
+    pinConversationModelConfig(conversationId: string): Promise<AgentModelConfig | undefined>;
+    getConversationWorkflowCapabilities?(conversationId: string): Promise<WikiWorkflow>;
+    getGoal?: GoalClient['get'];
+    startGoal?: GoalClient['start'];
+    pauseGoal?: GoalClient['pause'];
+    resumeGoal?: GoalClient['resume'];
+    completeGoal?: GoalClient['complete'];
     updateAgent(agentId: string, data: Partial<AgentDefinition>): Promise<AgentRuntimeView>;
     cancelAgent(agentId: string): Promise<void>;
     deleteAgent(agentId: string): Promise<void>;
@@ -44,6 +104,7 @@ export interface WikiAgentDesktopHost {
     getAgentTurnDetail(request: AgentDeviceRpcGetTurnDetailRequest): Promise<AgentDeviceRpcGetTurnDetailResponse>;
     prepareAgentDeviceRpcRunTurnForRenderer(request: RemoteAgentExecuteRequest): Promise<WikiAgentHostResult<AgentDeviceRpcRunTurnRequest>>;
     executeAgentRunForRenderer(request: AgentDeviceRpcRunTurnRequest): Promise<WikiAgentHostResult<MemeLoopRunHandle>>;
+    continueAgentConversation(conversationId: string, requestId: string): Promise<MemeLoopRunHandle>;
     getAgentRunStatus(runId: string): Promise<MemeLoopRunStatus | undefined>;
     cancelAgentRun(runId: string): Promise<boolean>;
     beginAgentAttachmentUpload(input: {
@@ -61,6 +122,7 @@ export interface WikiAgentDesktopHost {
     }): Promise<{ nextOffset: number }>;
     commitAgentAttachmentUpload(input: { conversationId: string; uploadId: string }): Promise<AgentCommittedAttachment>;
     abortAgentAttachmentUpload(input: { conversationId: string; uploadId: string }): Promise<void>;
+    readAgentAttachmentChunk(input: { conversationId: string; reference: AttachmentReference; offset: number; maxBytes: number }): Promise<Uint8Array | null>;
     deleteConversationTurn(request: AgentDeviceRpcDeleteTurnRequest): Promise<AgentDeviceRpcDeleteTurnResponse>;
     retryConversationTurn(request: AgentDeviceRpcRetryTurnRequest): Promise<AgentDeviceRpcRetryTurnResponse>;
     resolveAskQuestion(conversationId: string, questionId: string, answer: string): Promise<void>;
@@ -85,6 +147,8 @@ interface WikiAgentObservable<T> {
 }
 
 export interface WikiAgentDesktopObservables {
+  agentDefinition?: { workflowChanged$: WikiAgentObservable<string> };
+  deviceNetwork?: { devices$: WikiAgentObservable<readonly Device[]> };
   agentInstance?: {
     subscribeToAgentUpdates(agentId: string): WikiAgentObservable<AgentRuntimeView | undefined>;
     subscribeToConversationUpdates(conversationId: string): WikiAgentObservable<AgentConversationUpdate>;

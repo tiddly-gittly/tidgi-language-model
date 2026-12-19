@@ -37,9 +37,11 @@ for (
 const relatedLists = new Map([['Source', ['first', 'second']], ['Other', ['third']]]);
 const wiki = {
   getTiddlerList(title, field) {
+    if (field === 'tags') return [];
     assert.equal(field, 'memeloop-relatedChats');
     return relatedLists.get(title) ?? [];
   },
+  filterTiddlers() { return []; },
   getTiddlerText(_title, fallback) { return fallback; },
   getTiddler() { return undefined; },
 };
@@ -51,15 +53,9 @@ try {
     AbortController,
     DOMException,
     HTMLElement: dom.window.HTMLElement,
-    Intl,
-    Map,
-    Object,
-    Promise,
     ReadableStream,
-    Set,
     TextEncoder,
     TransformStream,
-    Uint8Array,
     URL,
     WritableStream,
     console,
@@ -69,8 +65,9 @@ try {
     queueMicrotask,
     require(specifier) {
       if (specifier === '$:/plugins/linonetwo/tw-react/widget.js') {
-        return { widget: class Widget {} };
+        return { widget: class Widget { refreshChildren() { return false; } } };
       }
+      if (specifier === '$:/plugins/linonetwo/tw-react/index.js') return nodeRequire('tw-react');
       if (specifier === 'react' || specifier === 'react/jsx-runtime' || specifier === 'react-dom' || specifier === 'react-dom/client') {
         return nodeRequire(specifier);
       }

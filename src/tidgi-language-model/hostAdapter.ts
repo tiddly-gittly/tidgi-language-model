@@ -5,16 +5,44 @@ import type {
   AgentModelConfig,
   AgentRunErrorSettingTarget,
   AgentSessionTarget,
+  GoalClient,
   ModelCatalog,
   ProviderAccountConfig,
 } from 'memeloop';
+import type { SharedModelAccount } from 'memeloop/device-network';
 
 import { resolveWikiAgentId } from './agentDiscovery';
-import { getWikiAgentHost, getWikiAgentObservables, type WikiAgentDesktopHost } from './hostEnvironment';
+import { getWikiAgentHost, getWikiAgentObservables, type WikiAgentDesktopHost, type WikiWorkflow, type WikiWorkflowChoice, type WikiWorkspace } from './hostEnvironment';
 import { buildConversationDeepLink } from './relatedChats';
+import { deviceClient } from './wikiComposerDevice';
 
 const MAX_AGENT_DEFINITIONS = 128;
 const MAX_MODEL_OPTIONS = 512;
+
+type Call = { signal: AbortSignal };
+export interface WikiExecutionDevices {
+  local: { peerId: string; deviceName: string };
+  selectedPeerId: string;
+  peers: readonly { peerId: string; displayName: string }[];
+}
+
+export interface WikiComposerHost {
+  getWorkspace(conversationId: string, options: Call): Promise<{ workspaces: readonly WikiWorkspace[]; selected: string | null }>;
+  selectWorkspace(conversationId: string, workspaceId: string | null, options: Call): Promise<void>;
+  getDevices(conversationId: string, options: Call): Promise<WikiExecutionDevices | undefined>;
+  selectDevice(conversationId: string, peerId: string, options: Call): Promise<void>;
+  getDirectory(conversationId: string, definitionId: string, peerId: string | undefined, options: Call): Promise<readonly SharedModelAccount[]>;
+  getWorkflow(conversationId: string, peerId: string | undefined, options: Call): Promise<WikiWorkflow>;
+  getWorkflowChoices(conversationId: string, definitionId: string, workspace: WikiWorkspace | undefined, options: Call): Promise<{
+    choices: WikiWorkflowChoice[];
+    current: WikiWorkflowChoice;
+    switchTo(key: string, options: Call): Promise<void>;
+  } | undefined>;
+  goalClient(peerId?: string): GoalClient | undefined;
+  saveInput(conversationId: string, definitionId: string, id: string, text: string, options: Call): Promise<void>;
+  getSelectorStyle(): Promise<'rings' | 'dropdowns' | undefined>;
+  subscribe(conversationId: string, definitionId: string, refresh: () => void): () => void;
+}
 
 /**
  * Narrow host boundary used by the example plugin. The React view does not
@@ -22,6 +50,7 @@ const MAX_MODEL_OPTIONS = 512;
  * can inject a compatible adapter without importing this Desktop bridge.
  */
 export interface WikiAgentHostAdapter {
+  composer?: WikiComposerHost;
   isReady(): boolean;
   /** Optional native bridge; otherwise views use the ordinary deep link. */
   openConversation?(conversationId: string): Promise<void>;
@@ -100,6 +129,7 @@ async function resolvedModelConfig(agentId: string, definitionId: string): Promi
 
 export function createDesktopWikiAgentHostAdapter(): WikiAgentHostAdapter {
   return {
+    composer: desktopComposer(),
     async getConversationTitle(conversationId) {
       const metadata = await serviceWindow()?.agentInstance?.getAgentMetadata(conversationId);
       return metadata?.name || undefined;
@@ -207,6 +237,137 @@ export function createDesktopWikiAgentHostAdapter(): WikiAgentHostAdapter {
       const native = serviceWindow()?.native;
       if (!native) return;
       void native.log('error', message, { error }).catch(() => undefined);
+    },
+  };
+}
+
+function desktopComposer(): WikiComposerHost {
+  return {
+    async getWorkspace(conversationId, { signal }) {
+      signal.throwIfAborted();
+      const service = assertReady();
+      const instance = requireAgentInstance(service);
+      if (!service.workspace) return { workspaces: [], selected: null };
+      const [all, saved] = await Promise.all([service.workspace.getWorkspacesAsList(), instance.getConversationWorkspace(conversationId)]);
+      signal.throwIfAborted();
+      const workspaces = all.filter(item => 'wikiFolderLocation' in item && !item.isSubWiki);
+      // null is the user's deliberate "no workspace"; only undefined needs a default.
+      if (saved !== undefined) return { workspaces, selected: saved };
+      const wikiId = typeof $tw === 'undefined' ? '' : $tw.wiki.getTiddlerText('$:/info/tidgi/workspaceID', '');
+      const currentId = wikiId || await service.workspaceView?.getActiveWikiWorkspaceId();
+      const current = all.find(item => item.id === currentId);
+      const selected = workspaces.find(item => item.id === (current?.isSubWiki ? current.mainWikiID : currentId))?.id ?? null;
+      signal.throwIfAborted();
+      if (selected) await instance.setConversationWorkspace(conversationId, selected);
+      return { workspaces, selected };
+    },
+    async selectWorkspace(conversationId, workspaceId, { signal }) {
+      signal.throwIfAborted();
+      await requireAgentInstance(assertReady()).setConversationWorkspace(conversationId, workspaceId);
+      signal.throwIfAborted();
+    },
+    async getDevices(conversationId, { signal }) {
+      signal.throwIfAborted();
+      const service = assertReady();
+      const network = service.deviceNetwork;
+      if (!network) return;
+      const [local, devices, agent] = await Promise.all([
+        network.getLocalIdentity(), network.listDevices(), requireAgentInstance(service).getAgentMetadata(conversationId),
+      ]);
+      signal.throwIfAborted();
+      const peers = devices.filter(device => device.peerId !== local.peerId && device.trusted && device.capabilities.agentLoop);
+      return { local, peers, selectedPeerId: agent?.executionPeerId || local.peerId };
+    },
+    async selectDevice(conversationId, peerId, { signal }) {
+      signal.throwIfAborted();
+      await requireAgentInstance(assertReady()).setConversationExecutionPeer(conversationId, peerId);
+      signal.throwIfAborted();
+    },
+    async getDirectory(conversationId, definitionId, peerId, { signal }) {
+      signal.throwIfAborted();
+      const network = assertReady().deviceNetwork;
+      if (!network) return [];
+      if (!peerId) return network.listSharedModelAccounts();
+      return (await deviceClient(network, peerId).listExecutionModels({ conversationId, definitionId }, { signal })).accounts;
+    },
+    async getWorkflow(conversationId, peerId, { signal }) {
+      signal.throwIfAborted();
+      const service = assertReady();
+      if (!peerId) return requireAgentInstance(service).getConversationWorkflowCapabilities?.(conversationId) ?? {};
+      if (!service.deviceNetwork) throw new WikiAgentHostUnavailableError();
+      return await deviceClient(service.deviceNetwork, peerId).getConversationWorkflowCapabilities({ conversationId }, { signal }) ?? {};
+    },
+    async getWorkflowChoices(conversationId, definitionId, workspace, { signal }) {
+      signal.throwIfAborted();
+      const { agentBrowser, agentDefinition } = assertReady();
+      if (!agentBrowser || !agentDefinition?.getWorkflowChoices) return;
+      const scope = { workspaceId: workspace?.id, workspaceName: workspace?.name };
+      const choices = await agentDefinition.getWorkflowChoices(definitionId, scope);
+      signal.throwIfAborted();
+      const current = choices.find(item => item.definitionId === definitionId);
+      if (!current || choices.length < 2) return;
+      return {
+        choices, current,
+        async switchTo(key, options) {
+          options.signal.throwIfAborted();
+          const target = choices.find(item => item.key === key);
+          if (!target || current.key === key) return;
+          await agentBrowser.switchChatAssistant({
+            tabId: null, expectedConversationId: conversationId, expectedDefinitionId: definitionId, definitionId: target.definitionId,
+            workflow: { scope, currentKey: current.key, targetKey: target.key },
+          });
+          options.signal.throwIfAborted();
+        },
+      };
+    },
+    goalClient(peerId) {
+      const service = assertReady();
+      if (peerId) return service.deviceNetwork && deviceClient(service.deviceNetwork, peerId).goals;
+      const { getGoal, startGoal, pauseGoal, resumeGoal, completeGoal } = requireAgentInstance(service);
+      if (!getGoal || !startGoal || !pauseGoal || !resumeGoal || !completeGoal) return;
+      return {
+        get: getGoal, start: startGoal, pause: pauseGoal, resume: resumeGoal, complete: completeGoal,
+      };
+    },
+    async saveInput(conversationId, definitionId, id, text, { signal }) {
+      signal.throwIfAborted();
+      const service = assertReady();
+      const instance = requireAgentInstance(service);
+      const agent = await instance.getAgentMetadata(conversationId);
+      signal.throwIfAborted();
+      if (!agent || agent.agentDefId !== definitionId) throw new WikiAgentHostUnavailableError();
+      const config = agent.agentFrameworkConfig ?? (await requireAgentDefinition(service).getAgentDef(definitionId))?.agentFrameworkConfig ??
+        { prompts: [], plugins: [] };
+      signal.throwIfAborted();
+      await instance.updateAgent(conversationId, {
+        agentFrameworkConfig: { ...config, workflowInputs: { ...config.workflowInputs, [id]: text } },
+      });
+      signal.throwIfAborted();
+    },
+    async getSelectorStyle() {
+      return serviceWindow()?.preference?.get('agentSelectorStyle');
+    },
+    subscribe(conversationId, _definitionId, refresh) {
+      const sources = getWikiAgentObservables();
+      const workflow = sources?.agentDefinition?.workflowChanged$.subscribe(refresh);
+      let previousDevices: string | undefined;
+      const devices = sources?.deviceNetwork?.devices$.subscribe(items => {
+        const key = JSON.stringify(items.map(item => [item.peerId, item.displayName, item.trusted, item.capabilities.agentLoop]));
+        if (previousDevices !== undefined && previousDevices !== key) refresh();
+        previousDevices = key;
+      });
+      let previous: string | undefined;
+      const agent = sources?.agentInstance?.subscribeToAgentUpdates(conversationId).subscribe(value => {
+        if (!value) return;
+        const key = JSON.stringify([value.agentDefId, value.executionPeerId, value.modelConfig]);
+        if (previous !== undefined && previous !== key) refresh();
+        previous = key;
+      });
+      return () => {
+        workflow?.unsubscribe();
+        devices?.unsubscribe();
+        agent?.unsubscribe();
+      };
     },
   };
 }

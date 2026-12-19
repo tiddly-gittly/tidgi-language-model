@@ -1,6 +1,16 @@
 import type { ConversationTimelinePageClient, ConversationTimelinePageRequest } from '@memeloop/react-ui/chat';
-import { type AgentAttachmentInput, type AgentCommittedAttachment, type AgentConversationClient, type AgentInstanceClient, AgentRunFailure } from 'memeloop';
+import {
+  type AgentAttachmentInput,
+  type AgentCommittedAttachment,
+  type AgentConversationClient,
+  type AgentInstanceClient,
+  type AgentModelConfig,
+  AgentRunFailure,
+  type MemeLoopRunHandle,
+  type MemeLoopRunStatus,
+} from 'memeloop';
 import { getWikiAgentHost, getWikiAgentObservables, type WikiAgentHostResult } from './hostEnvironment';
+import { executionDevice, uploadToDevice } from './wikiComposerDevice';
 
 const TIMELINE_PAGE_LIMIT = 50;
 const TIMELINE_PAGE_MAX_BYTES = 256 * 1024;
@@ -59,7 +69,10 @@ export function createWikiAgentInstanceClient(): AgentInstanceClient {
     },
     async cancelAgent(agentId, options) {
       options?.signal?.throwIfAborted();
-      await requireAgentInstance().cancelAgent(agentId);
+      const candidates = [...activeRuns].filter(run => run.conversationId === agentId);
+      const active = candidates.find(run => run.state === 'running') ?? candidates.find(run => run.state !== 'preparing') ?? candidates.at(0);
+      if (active) await active.cancel();
+      else await requireAgentInstance().cancelAgent(agentId);
       options?.signal?.throwIfAborted();
     },
     async deleteAgent(agentId, options) {
@@ -110,29 +123,43 @@ export function createWikiAgentConversationClient(): AgentConversationClient {
       options?.signal?.throwIfAborted();
       return detail;
     },
+    async continueConversation(conversationId, requestId, options) {
+      await withExecution(conversationId, options?.signal, async ({ instance, remote, modelConfig, wait }) => {
+        const handle = remote
+          ? await remote.client.continueConversation({ conversationId, requestId, modelConfig })
+          : await instance.continueAgentConversation(conversationId, requestId);
+        await wait(handle, requestId);
+      });
+    },
     async sendMessage(conversationId, content, attachment, wikiTiddlers, options) {
-      options?.signal?.throwIfAborted();
-      const instance = requireAgentInstance();
-      const agent = await instance.getAgentMetadata(conversationId);
-      if (!agent || agent.id !== conversationId) throw new Error('agent_conversation_not_found');
-      const stagedAttachment = await stageAttachment(attachment, conversationId, options?.signal);
-      const requestId = `wiki-agent:request:${createSecureBrowserUuid()}`;
-      const turnId = `wiki-agent:turn:${createSecureBrowserUuid()}`;
-      const request = unwrap(
-        await instance.prepareAgentDeviceRpcRunTurnForRenderer({
-          target: { kind: 'local' },
-          provenance: { conversationId, definitionId: agent.agentDefId, requestId, turnId },
-          message: content,
-          ...(stagedAttachment === undefined ? {} : { attachment: stagedAttachment }),
-          ...(wikiTiddlers === undefined ? {} : { wikiTiddlers }),
-        }),
-      );
-      const handle = unwrap(await instance.executeAgentRunForRenderer(request));
-      if (handle.conversationId !== conversationId || handle.requestId !== requestId || handle.turnId !== turnId) {
-        await instance.cancelAgentRun(handle.runId);
-        throw new Error('durable_agent_run_identity_mismatch');
-      }
-      await waitForRun(handle.runId, options?.signal);
+      await withExecution(conversationId, options?.signal, async ({ instance, definitionId, remote, modelConfig, wait, signal }) => {
+        const staged = await stageAttachment(attachment, conversationId, signal);
+        try {
+          signal.throwIfAborted();
+          const requestId = `wiki-agent:request:${createSecureBrowserUuid()}`;
+          const turnId = `wiki-agent:turn:${createSecureBrowserUuid()}`;
+          const request = unwrap(await instance.prepareAgentDeviceRpcRunTurnForRenderer({
+            target: remote ? { kind: 'remote', peerId: remote.peerId } : { kind: 'local' },
+            provenance: { conversationId, definitionId, requestId, turnId },
+            message: content,
+            ...(modelConfig && { modelConfig }),
+            ...(options?.sendMode === undefined ? {} : { sendMode: options.sendMode }),
+            ...(staged && { attachment: staged.attachment }),
+            ...(wikiTiddlers === undefined ? {} : { wikiTiddlers }),
+          }));
+          signal.throwIfAborted();
+          if (remote) {
+            for (const reference of request.userMessage?.attachments ?? []) {
+              await uploadToDevice(instance, remote.client, conversationId, reference, signal);
+            }
+          }
+          signal.throwIfAborted();
+          const handle = remote ? await remote.client.runTurn(request) : unwrap(await instance.executeAgentRunForRenderer(request));
+          await wait(handle, requestId, turnId);
+        } finally {
+          if (staged?.scope) await instance.abortAgentAttachmentUpload(staged.scope).catch(() => undefined);
+        }
+      });
     },
     subscribeToMessages(conversationId, listener) {
       const observable = getWikiAgentObservables()?.agentInstance;
@@ -145,16 +172,15 @@ export function createWikiAgentConversationClient(): AgentConversationClient {
       };
     },
     async deleteTurn(request, options) {
-      options?.signal?.throwIfAborted();
-      const response = await requireAgentInstance().deleteConversationTurn(request);
-      options?.signal?.throwIfAborted();
-      return response;
+      return withExecution(request.conversationId, options?.signal, ({ instance, remote }) =>
+        remote ? remote.client.deleteTurn(request) : instance.deleteConversationTurn(request), false);
     },
     async retryTurn(request, options) {
-      options?.signal?.throwIfAborted();
-      const response = await requireAgentInstance().retryConversationTurn(request);
-      options?.signal?.throwIfAborted();
-      return response;
+      return withExecution(request.conversationId, options?.signal, async ({ instance, remote, modelConfig, wait }) => {
+        const response = remote ? await remote.client.retryTurn({ ...request, modelConfig }) : await instance.retryConversationTurn(request);
+        await wait(response, request.requestId, request.newTurnId);
+        return response;
+      });
     },
   };
 }
@@ -168,8 +194,9 @@ async function stageAttachment(
   attachment: AgentAttachmentInput | undefined,
   conversationId: string,
   signal: AbortSignal | undefined,
-): Promise<AgentCommittedAttachment | undefined> {
-  if (attachment === undefined || attachment.kind === 'committed') return attachment;
+): Promise<{ attachment: AgentCommittedAttachment; scope?: { conversationId: string; uploadId: string } } | undefined> {
+  if (attachment === undefined) return;
+  if (attachment.kind === 'committed') return { attachment };
   signal?.throwIfAborted();
   if (attachment.totalBytes > DESKTOP_ATTACHMENT_TOTAL_BYTES) {
     throw new RangeError('attachment exceeds Desktop upload limit');
@@ -197,9 +224,10 @@ async function stageAttachment(
       if (written.nextOffset !== offset + data.byteLength) throw new Error('attachment upload offset diverged');
       offset = written.nextOffset;
     }
+    signal?.throwIfAborted();
     const committed = await instance.commitAgentAttachmentUpload(scope);
     if (committed.reference.size !== attachment.totalBytes) throw new Error('attachment committed size diverged');
-    return committed;
+    return { attachment: committed, scope };
   } catch (error) {
     await instance.abortAgentAttachmentUpload(scope).catch(() => undefined);
     throw error;
@@ -245,37 +273,114 @@ function unwrap<T>(result: WikiAgentHostResult<T>): T {
   throw new AgentRunFailure(result.error);
 }
 
-async function waitForRun(runId: string, signal?: AbortSignal): Promise<void> {
-  let cancelRequested = false;
-  const cancel = () => {
-    if (cancelRequested) return;
-    cancelRequested = true;
-    void requireAgentInstance().cancelAgentRun(runId);
+interface ActiveRun {
+  conversationId: string;
+  state: MemeLoopRunStatus['state'] | 'preparing';
+  cancel(): Promise<unknown>;
+}
+
+// Instance and conversation clients are created separately, and a sidebar and
+// full view may control the same conversation. Prefer its running turn to a queue.
+const activeRuns = new Set<ActiveRun>();
+type Remote = Awaited<ReturnType<typeof executionDevice>>;
+
+async function withExecution<T>(
+  conversationId: string,
+  signal = new AbortController().signal,
+  execute: (context: {
+    signal: AbortSignal;
+    instance: ReturnType<typeof requireAgentInstance>;
+    definitionId: string;
+    remote: Remote;
+    modelConfig?: AgentModelConfig;
+    wait: (handle: MemeLoopRunHandle, requestId: string, turnId?: string) => Promise<void>;
+  }) => Promise<T>,
+  pinModel = true,
+): Promise<T> {
+  signal.throwIfAborted();
+  const instance = requireAgentInstance();
+  const agent = await instance.getAgentMetadata(conversationId);
+  signal.throwIfAborted();
+  if (!agent || agent.id !== conversationId) throw new Error('agent_conversation_not_found');
+  const remote = await executionDevice(getWikiAgentHost()!, conversationId, agent.executionPeerId);
+  signal.throwIfAborted();
+  const modelConfig = remote && pinModel ? await instance.pinConversationModelConfig(conversationId) : undefined;
+  await remote?.sync(signal);
+  signal.throwIfAborted();
+  const stop = new AbortController();
+  const run: ActiveRun = {
+    conversationId,
+    state: 'preparing',
+    cancel() {
+      stop.abort();
+      return Promise.resolve();
+    },
   };
-  signal?.addEventListener('abort', cancel, { once: true });
+  const executionSignal = AbortSignal.any([signal, stop.signal]);
+  if (pinModel) activeRuns.add(run);
+  try {
+    const result = await execute({
+      signal: executionSignal, instance, definitionId: agent.agentDefId, remote, modelConfig,
+      async wait(handle, requestId, turnId) {
+        if (!handle.runId || handle.conversationId !== conversationId ||
+          handle.requestId !== requestId || (turnId && handle.turnId !== turnId)) {
+          throw new Error('durable_agent_run_identity_mismatch');
+        }
+        const { runId } = handle;
+        let cancellation: Promise<unknown> | undefined;
+        run.state = handle.state;
+        run.cancel = () => cancellation ??= remote ? remote.client.cancel({ runId }) : instance.cancelAgentRun(runId);
+        await waitForRun(run, handle, executionSignal, async () =>
+          remote ? (await remote.client.getRunStatus({ runId }, { signal: executionSignal })).status ?? undefined : instance.getAgentRunStatus(runId));
+      },
+    });
+    signal.throwIfAborted();
+    return result;
+  } finally {
+    activeRuns.delete(run);
+    // A terminal failure or cancellation may also have appended events.
+    if (remote && !signal.aborted) {
+      await remote.sync(signal).catch((error: unknown) => {
+        void getWikiAgentHost()?.native?.log('warn', 'Failed to sync remote Wiki conversation', { conversationId, error }).catch(() => undefined);
+      });
+    }
+  }
+}
+
+async function waitForRun(run: ActiveRun, handle: MemeLoopRunHandle, signal: AbortSignal, load: () => Promise<MemeLoopRunStatus | undefined>) {
+  const cancel = () => {
+    void run.cancel().catch(() => undefined);
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  if (signal.aborted) cancel();
   try {
     for (;;) {
-      signal?.throwIfAborted();
-      const status = await requireAgentInstance().getAgentRunStatus(runId);
-      signal?.throwIfAborted();
+      signal.throwIfAborted();
+      const status = await load();
+      signal.throwIfAborted();
       if (!status) throw new Error('durable_agent_run_disappeared');
+      if (status.runId !== handle.runId || status.conversationId !== handle.conversationId ||
+        status.requestId !== handle.requestId || status.turnId !== handle.turnId) throw new Error('durable_agent_run_identity_mismatch');
+      run.state = status.state;
       if (status.state === 'completed') return;
       if (status.state === 'failed') {
-        const error = new Error(status.error?.code ?? 'agent_run_failed');
-        if (status.error) Object.defineProperty(error, 'agentRunError', { value: status.error, enumerable: false });
-        throw error;
+        if (status.error) throw new AgentRunFailure(status.error);
+        throw new Error('agent_run_failed');
       }
       if (status.state === 'cancelled') throw new Error('agent_run_cancelled');
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(resolve, 100);
+        const timer = setTimeout(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, 100);
         const onAbort = () => {
           clearTimeout(timer);
-          reject(signal?.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'));
+          reject(signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'));
         };
-        signal?.addEventListener('abort', onAbort, { once: true });
+        signal.addEventListener('abort', onAbort, { once: true });
       });
     }
   } finally {
-    signal?.removeEventListener('abort', cancel);
+    signal.removeEventListener('abort', cancel);
   }
 }
