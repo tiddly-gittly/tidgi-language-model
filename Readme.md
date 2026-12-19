@@ -39,20 +39,84 @@ localized configuration error rather than attempting a missing privileged call.
 
 ![The real TiddlyWiki view with the model picker open and a Survey notes link in the chat header](screenshots/wiki-picker.png)
 
-**Available now:** When execution is local, the **Workflow** picker switches
-the assistant bound to the current conversation without opening a Desktop tab.
-Desktop lists saved definitions compatible with the selected workspace. These
-can use a built-in loop or an approved source script. Definitions that differ
-only in their prompt but use the same loop and script share one choice.
+With local execution, the **Workflow** picker offers compatible Desktop
+definitions and `$:/tags/AI/Workflow` declarations from the primary Wiki
+saved for the conversation. Choosing a different Desktop definition switches
+the assistant. Choosing a Wiki script keeps the current assistant, prompt,
+tools and history. Matching loop types and normalized scripts share a choice.
 
 The picker appears only if the host supports switching, the current definition
 is eligible and at least one distinct alternative exists. Wait for any running
 response to finish before switching. A remote device can report its workflow's
 send modes and composer actions, but the wiki does not switch remote workflows.
 
-**Future work:** Discovering and loading native plugin `.mjs` modules from the
-wiki is not supported. Adding a JavaScript tiddler or a UI slot does not register
-a workflow. The picker uses bindings already saved in Desktop.
+The [picnic board example](examples/board/README.md) includes bilingual setup
+instructions. Stop a test folder Wiki, copy `examples/board` to its `plugins/board`
+directory with all `.meta` files, restart and refresh. Open
+`$:/plugins/linonetwo/board/readme`. Bind a saved conversation to this workspace,
+review **Picnic board / 野餐看板** in Workflow, then ask for `board_list`.
+
+The [workflow](examples/board/Workflow.mjs) and its [fields](examples/board/Workflow.mjs.meta)
+form one shadow tiddler. The declaration can instead point `entry` at another
+source tiddler. Discovery reads fields, not executable TW modules. Review the
+source before approving it. Consent covers that conversation, workspace and
+snapshot; an active pinned turn keeps its version. If the source or origin
+changes, select the new version or restore the base workflow. The `permissions`
+field is descriptive, not an authorization mechanism.
+
+### Prompts, tools and model routes
+
+The **viewing Wiki** provides UI slots. The **conversation workspace** provides
+execution extensions. The widget's `tiddler` attribute does not change that binding.
+
+- [Prompt entries](examples/board/prompts/) follow TW5 #9378. Use the same
+  `plugin` ID on `$:/tags/AI/Prompt/Describe`, `DataSource` and `Actions`.
+  Only the short description goes in the guide directory. Call
+  `wiki_plugin_guide({"pluginTitle":"$:/plugins/linonetwo/board"})` for filters
+  and instructions.
+- [Tool declarations](examples/board/tools/) use `$:/tags/AI/Tool`, `name`,
+  `description`, an object JSON Schema string in `parameters`, and `kind`.
+  `action` runs a fixed WikiText action and optional plain-text result template
+  in the Wiki process by default. With `location: client`, both run in the
+  bound Wiki view after approval, revision checks and argument validation.
+  Try `board_highlight({"id":"map"})` for a temporary ★ on the live board.
+  A stale or missing view fails the call. `module` calls `exports.execute`
+  on a boot-registered `tidgi-ai-tool` JS module in the Wiki process.
+  `mjs` also uses `client` but runs self-contained source in a Desktop
+  script worker, not the browser. Only supplied child tools are callable.
+  Pass `{cards}` from `board_list` to `board_summary` when child tools are absent.
+  The standalone worker is not a security sandbox.
+- `$:/tags/AI/Provider` describes an OpenAI-compatible route as strict JSON:
+  `plugin`, `id`, `name`, `baseUrl` and `models` with `modelId`, `wireModelId`
+  and `apiMode` (`chat-completions` or `responses`). Choose a matching local
+  account in the Desktop consent dialog. Never put keys in a tiddler. Bindings
+  are workspace- and route-specific. Model forwarding is authorized per
+  conversation, not advertised globally. Only its selected, locally paired
+  and authorized executor can use the owner's selected model for a running,
+  uncancelled turn requested by the owner. Keys stay on the host.
+  The board does not install a provider.
+
+## Arrange the chat layout
+
+Set `layout="PicnicLayout"` on `<$memeloopAgentChat/>` or put `PicnicLayout`
+in `$:/config/AI/UI/Layout` as a Wiki default. An explicit attribute wins;
+`layout=""` uses the standard shell. Create a WikiText tiddler:
+
+```tid
+title: PicnicLayout
+
+<$memeloop.header/>
+
+[[Open live board|$:/plugins/linonetwo/board/readme]]
+
+<$memeloop.messages/>
+
+<$memeloop.composer/>
+```
+
+Use each region once. Missing or repeated regions fall back to the normal
+order. A layout receives `conversationId` and arranges the existing React
+session; do not embed another chat widget inside it.
 
 ## Customize chat with Wiki slots
 
@@ -68,6 +132,8 @@ with `<<conversationId>>` or in a filter with `[<conversationId>]`.
 | Tag suffix | What the tagged tiddler does |
 | --- | --- |
 | `ChatHeader` | Renders in the header's action area. |
+| `ConversationMenu` | Adds content to the header's conversation menu popover. |
+| `Settings` | Adds content to the conversation settings popover. |
 | `ChatToolbar` | Renders before the built-in composer controls. |
 | `ChatEmpty` | Supplies content for an empty conversation. |
 | `MessageHeader` | Renders above a message body. |
@@ -77,7 +143,10 @@ with `<<conversationId>>` or in a filter with `[<conversationId>]`.
 | `ComposerSelectors` | Renders after the built-in selectors. |
 | `ComposerFooter` | Renders in the chat footer. |
 | `MessageBodyFilter` | Selects a replacement template for a non-streaming message. Also receives `messageText`. |
-| `ToolResultFilter` | Selects a template for a tool result. Set the `tool` field to the exact tool name. Also receives `toolName` and the JSON string `toolResult`. |
+| `ToolResultFilter` | Matches the exact `tool` field. Receives `toolName`, `toolCallId` (empty if unknown) and `toolResult` (JSON payload or an empty string). |
+
+Display templates can set `widget` to the name of a registered TW widget.
+WikiText refreshes with the Wiki. Restart after changing JS modules.
 
 ### Examples
 
@@ -122,14 +191,17 @@ title: Plain answer
 <$text text=<<messageText>>/>
 ```
 
-For a tool named `board`, use a matching `tool` field and a separate template:
+For the sample's `board_list`, use a matching `tool` field and a separate
+template. The worker returns `{result:{cards}}`; MemeLoop projects the inner
+object into `toolResult`. The [bundled template](examples/board/ui/Result.tid)
+renders that snapshot rather than rereading live cards.
 
 ```tid
 title: Choose board result
 tags: $:/tags/AI/UI/ToolResultFilter
-tool: board
+tool: board_list
 
-[<toolName>match[board]then[Board result]]
+[<toolResult>jsontype[cards]match[array]then[Board result]]
 ```
 
 ```tid

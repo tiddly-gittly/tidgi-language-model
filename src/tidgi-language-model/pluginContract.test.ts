@@ -49,8 +49,9 @@ describe('TidGi Language Model MemeLoop integration contract', () => {
     expect(styles).toContain('container-type: inline-size');
     expect(styles).toContain('@container memeloop-chat');
     expect(styles).toMatch(/\.memeloop-tw-chat--sidebar\s*{[^}]*max-width:\s*30rem/s);
-    expect(styles).toContain('@media (pointer: coarse)');
-    expect(styles).toContain('[dir="rtl"]');
+    expect(styles).toMatch(/@media[^{]*\(pointer: coarse\)[^{]*\{.*?\.MuiIconButton-root\s*\{[^}]*min-height:\s*44px/s);
+    expect(styles).toMatch(/\.memeloop-tw-chat\s*{[^}]*flex-direction:\s*column/s);
+    expect(read('components.tsx')).toContain('dir={direction}');
     expect(read('boundChat.tsx')).toContain('onAttachmentsSelect={selectAttachments}');
     expect(read('boundChat.tsx')).toContain('resolveDroppedWikiTiddlers={drop => resolveTiddlyWikiDrop');
     expect(read('dropPayload.ts')).toContain('rejects the whole');

@@ -10,22 +10,15 @@ import {
 } from '@memeloop/react-ui/agent';
 import type { WebMemeLoopChatAdapter } from '@memeloop/react-ui/chat';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from '@mui/material';
-import {
-  type AgentModelConfig,
-  type AgentModelParameters,
-  type ModelCatalog,
-  type ProviderAccountConfig,
-  resolveWorkflowSettings,
-  sameModelSelection,
-  type WorkflowComposerAction,
-} from 'memeloop';
-import type { SharedModelAccount } from 'memeloop/device-network';
+import { type AgentModelConfig, type AgentModelParameters, resolveWorkflowSettings, type WorkflowComposerAction } from 'memeloop';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { WIKI_AGENT_HOST_LIMITS, type WikiAgentHostAdapter } from './hostAdapter';
+import type { WikiAgentHostAdapter } from './hostAdapter';
 import type { WikiWorkflow } from './hostEnvironment';
 import type { WikiAgentLabels } from './labels';
 import { type Picker, type PickerOption, WikiComposerControls } from './wikiComposerControls';
 import { composerCopy } from './wikiComposerLabels';
+import { useWikiConversationActions } from './wikiConversationActions';
+import { changeModel, projectModelOptions } from './wikiModelOptions';
 
 export interface WikiComposerOptions {
   conversationId: string;
@@ -38,64 +31,12 @@ export interface WikiComposerOptions {
 
 export interface WikiComposerResult {
   toolbar: AgentChatToolbarProps;
+  executionBlocked: boolean;
+  workflowRecovery?: ReactNode;
   actions: ComposerAction[];
   dialogs: ReactNode;
   sendModes: WebMemeLoopChatAdapter['sendModes'];
   defaultSendMode: WebMemeLoopChatAdapter['defaultSendMode'];
-}
-
-type Account = ProviderAccountConfig & Partial<Pick<SharedModelAccount, 'ownerPeerId' | 'ownerDisplayName'>>;
-type Provider = ModelCatalog['providers'][number];
-interface ModelOption extends PickerOption {
-  selection: AgentModelConfig;
-  model?: Provider['models'][number];
-  provider?: Provider;
-}
-
-function modelKey(config: AgentModelConfig) {
-  return JSON.stringify([config.ownerPeerId, config.providerId, config.modelId]);
-}
-
-export function projectModelOptions(accounts: readonly Account[], catalog: ModelCatalog | undefined, selection?: AgentModelConfig) {
-  const options = new Map<string, ModelOption>();
-  let selected: ModelOption | undefined;
-  for (const account of accounts) {
-    if (account.enabled === false) continue;
-    const { providerId, ownerPeerId } = account;
-    const provider = account.catalogProvider ?? catalog?.providers.find(item => item.id === providerId);
-    for (const { modelId, wireModelId } of account.models) {
-      const value = { providerId, modelId, ...(ownerPeerId && { ownerPeerId }) };
-      const key = modelKey(value);
-      if (options.has(key)) continue;
-      const current = sameModelSelection(value, selection);
-      if (!current && options.size >= WIKI_AGENT_HOST_LIMITS.modelOptions) continue;
-      const model = provider?.models.find(item => item.id === modelId) ?? provider?.models.find(item => item.id === wireModelId);
-      const option: ModelOption = {
-        key, selection: current && selection ? selection : value, model, provider,
-        label: model?.name || modelId,
-        detail: [provider?.name, providerId, account.ownerDisplayName].filter((text, index, all) => text && all.indexOf(text) === index).join(' · '),
-        search: [modelId, wireModelId, ownerPeerId].join(' '),
-      };
-      if (current) selected = option;
-      options.set(key, option);
-    }
-  }
-  if (selection && !selected) {
-    selected = { key: modelKey(selection), selection, label: selection.modelId, detail: selection.providerId, disabled: true };
-  }
-  const items = [...options.values()];
-  if (selected && (!options.has(selected.key) || items.length > WIKI_AGENT_HOST_LIMITS.modelOptions)) items.unshift(selected);
-  return { selected, options: items.slice(0, WIKI_AGENT_HOST_LIMITS.modelOptions) };
-}
-
-function changeModel(option: ModelOption, config?: AgentModelConfig): AgentModelConfig {
-  if (!config?.parameters) return option.selection;
-  const parameters = { ...config.parameters };
-  const effort = getModelParameterFields(option.model, option.provider).find(field => field.key === 'reasoningEffort');
-  if (parameters.reasoningEffort && !effort?.options.includes(parameters.reasoningEffort)) delete parameters.reasoningEffort;
-  if (option.model?.temperature === false) delete parameters.temperature;
-  if (option.model?.limit?.output && (parameters.maxOutputTokens ?? 0) > option.model.limit.output) delete parameters.maxOutputTokens;
-  return { ...option.selection, parameters };
 }
 
 async function loadComposer({ hostAdapter, conversationId, definitionId }: Pick<WikiComposerOptions, 'hostAdapter' | 'conversationId' | 'definitionId'>, signal: AbortSignal) {
@@ -123,22 +64,34 @@ async function loadComposer({ hostAdapter, conversationId, definitionId }: Pick<
   const peerId = devices?.selectedPeerId !== local?.peerId ? devices?.selectedPeerId : undefined;
   const unavailable = peerId && !devices?.peers.some(item => item.peerId === peerId);
   const selectedWorkspace = workspace?.workspaces.find(item => item.id === workspace.selected);
-  const [accounts, catalog, directory, capabilities, workflows] = await Promise.all([
+  // A stale binding deliberately rejects capability inspection. Use the selector's
+  // structured state to distinguish it from a transport or directory failure.
+  const [accounts, catalog, directory, capabilities, workflows, wikiProviders, localWorkflow] = await Promise.all([
     peerId ? undefined : read(hostAdapter.listProviderAccounts(call)),
     read(hostAdapter.getProviderCatalog(call)),
     unavailable ? undefined : read(host?.getDirectory(conversationId, definitionId, peerId, call)),
-    unavailable ? undefined : read(host?.getWorkflow(conversationId, peerId, call)),
+    unavailable ? undefined : host?.getWorkflow(conversationId, peerId, call).then(value => ({ value }), (error: unknown) => ({ error })),
     peerId ? undefined : read(host?.getWorkflowChoices(conversationId, definitionId, selectedWorkspace, call)),
+    selectedWorkspace && (!peerId || devices?.peers.some(item => item.peerId === peerId && item.paired))
+      ? read(host?.getWikiProviders(conversationId, call))
+      : undefined,
+    peerId ? read(host?.hasLocalWorkflow(conversationId, definitionId)) : undefined,
   ]);
   signal.throwIfAborted();
-  const workflow: WikiWorkflow = capabilities ?? {};
+  const blocked = !!workflows?.current.unavailable;
+  const workflowUnknown = !peerId && !workflows && !!capabilities && 'error' in capabilities;
+  if (!blocked && capabilities && 'error' in capabilities) {
+    failed = true;
+    hostAdapter.logError('MemeLoop Wiki workflow capabilities unavailable', capabilities.error);
+  }
+  const workflow: WikiWorkflow = !blocked && capabilities && 'value' in capabilities ? capabilities.value : {};
   const config = model && !model.ownerPeerId && local ? { ...model, ownerPeerId: local.peerId } : model;
   const models = projectModelOptions([
     ...(accounts ?? []).map(account => local ? { ...account, ownerPeerId: local.peerId, ownerDisplayName: local.deviceName } : account),
     ...directory ?? [],
-  ], catalog, config);
+  ], catalog, config, wikiProviders?.filter(provider => provider.workspaceId === selectedWorkspace?.id), local?.peerId);
   const goal = workflow.goal || workflow.composerActions?.some(item => item.handler === 'goal') ? host?.goalClient(peerId) : undefined;
-  return { devices, workspace, models, config, style, workflows, workflow, goal, failed };
+  return { devices, workspace, models, config, style, workflows, workflow, goal, failed, localWorkflow, blocked, workflowUnknown };
 }
 
 type Editing = { kind: 'parameters'; value: AgentModelParameters } | { kind: 'input'; action: WorkflowComposerAction; value: string } | { kind: 'goal' };
@@ -154,6 +107,7 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
   const [editing, setEditing] = useState<Editing>();
   const pending = useRef<AbortController>();
   const refresh = () => { setRevision(value => value + 1); };
+  const conversation = useWikiConversationActions({ conversationId, definitionId, language, refresh });
   useEffect(() => {
     setData(undefined);
     setEditing(undefined);
@@ -172,7 +126,10 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
     setError(undefined);
     void loadComposer({ hostAdapter, conversationId, definitionId }, signal).then(next => {
       if (signal.aborted) return;
-      setData(next);
+      // A failed refresh is not proof that the user has approved or restored a binding.
+      setData(previous => previous?.blocked && next.workflowUnknown && (!next.workspace || previous.workspace?.selected === next.workspace.selected)
+        ? { ...next, blocked: true, workspace: next.workspace ?? previous.workspace, workflows: previous.workflows }
+        : next);
       if (next.failed) setError(labels.controlsUnavailable);
     }).catch((reason: unknown) => {
       if (signal.aborted) return;
@@ -220,11 +177,37 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
   const pickers: Picker[] = [{
     id: 'model-selector-button', label: labels.selectModel, options: models?.options ?? [], selected,
     choose(key) {
-      const option = models?.options.find(item => item.key === key);
-      if (option && !option.disabled && option !== selected) selectModel(changeModel(option, config));
+      const option = models?.byKey.get(key);
+      if (!option || option.disabled) return;
+      const { wiki } = option;
+      if (wiki && !wiki.authorized && host) {
+        perform(async call => {
+          if (await host.reviewWikiProvider(conversationId, wiki.providerId, call)) {
+            await hostAdapter.selectModel(conversationId, changeModel(option, config), call);
+          }
+        }, labels.modelUpdateFailed);
+      } else if (option !== selected) selectModel(changeModel(option, config));
     },
   }];
   const actions: ComposerAction[] = [];
+  if (workflow?.workflowId && ((workflow.sendModes?.length ?? 0) > 1 || Object.keys(workflow.settings ?? {}).length)
+    && devices?.selectedPeerId === devices?.local.peerId) {
+    actions.push({
+      id: 'wiki-workflow-settings', label: copy.workflowSettings, description: data?.workflows?.current.scriptName,
+      run: () => { perform(() => hostAdapter.openSettings({ kind: 'runtime', section: 'agent' }), labels.operationError, false); },
+    });
+  }
+  const activeProvider = selected?.wiki;
+  if (host && activeProvider) {
+    actions.push({
+      id: 'wiki-provider-access', label: copy.providerAccess, description: activeProvider.name, disabled: busy,
+      run: () => {
+        perform(async call => {
+          await host.reviewWikiProvider(conversationId, activeProvider.providerId, call);
+        });
+      },
+    });
+  }
   const fields = getModelParameterFields(selected?.model, selected?.provider);
   const effortLabels = getReasoningEffortLabels(copy.locale);
   if (config && !selected?.disabled && fields.length) {
@@ -243,6 +226,10 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
     }
   }
   const workspace = data?.workspace;
+  const workspaceId = workspace?.selected;
+  useEffect(() => {
+    if (workspaceId) return host?.watchWorkspace(workspaceId, refresh);
+  }, [host, workspaceId]);
   if (host && workspace?.workspaces.length) {
     const options = [{ key: '', label: copy.none }, ...workspace.workspaces.map(item => ({ key: item.id, label: item.name }))];
     pickers.push({
@@ -252,15 +239,43 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
     });
   }
   const workflows = data?.workflows;
+  let workflowRecovery: ReactNode;
   if (workflows) {
+    const choose = (key: string) => { perform(call => workflows.switchTo(key, call)); };
+    if (workflows.current.unavailable) {
+      const { wiki, scriptName } = workflows.current;
+      const replacement = wiki && workflows.choices.find(item => !item.unavailable && !item.current &&
+        item.wiki?.workspaceId === wiki.workspaceId && item.wiki.title === wiki.title && item.wiki.plugin === wiki.plugin);
+      const restore = workflows.choices.find(item => !item.unavailable && item.restoreBase);
+      const previous = [scriptName || wiki?.title, wiki?.version].filter(Boolean).join(' · ');
+      workflowRecovery = (
+        <Alert severity='warning' data-testid='wiki-workflow-recovery'>
+          {previous && <strong>{previous} — </strong>}
+          {replacement ? copy.workflowChanged : copy.workflowMissing}
+          <div>
+            {replacement && (
+              <Button type='button' disabled={busy} onClick={() => { choose(replacement.key); }}>
+                {copy.reviewWorkflow} {replacement.wiki?.version}
+              </Button>
+            )}
+            {restore && <Button type='button' disabled={busy} onClick={() => { choose(restore.key); }}>{copy.restoreWorkflow}</Button>}
+          </div>
+        </Alert>
+      );
+    }
     const options = workflows.choices.map(item => {
-      if (item.unavailable) return { key: item.key, label: copy.chooseWorkflow, disabled: true };
+      if (item.unavailable) return { key: item.key, label: [item.scriptName || copy.chooseWorkflow, item.wiki?.version].filter(Boolean).join(' · '), disabled: true };
+      if (item.wiki) return {
+        key: item.key, label: [item.scriptName || item.wiki.title, item.wiki.version].filter(Boolean).join(' · '),
+        detail: [item.wiki.plugin, item.wiki.description].filter(Boolean).join(' · '),
+        search: item.wiki.title,
+      };
       const script = item.builtinId === 'builtin:agent-tool-loop/default' ? copy.defaultWorkflow : item.scriptName;
       return { key: item.key, label: script ? `${script} · ${item.assistant}` : item.assistant };
     });
     pickers.push({
       id: 'conversation-workflow-select', label: copy.workflow, options, selected: options.find(item => item.key === workflows.current.key),
-      choose: key => { perform(call => workflows.switchTo(key, call)); },
+      choose,
     });
   }
   if (host && devices) {
@@ -305,15 +320,18 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
   }
   const sendModes = useMemo(() => workflow?.sendModes?.map(mode => copy.mode(mode, workflow.workflowId)), [copy, workflow]);
   const mode = workflow && (workflow.defaultSendMode ?? resolveWorkflowSettings(workflow, undefined).defaultSendMode);
+  const controls = <WikiComposerControls pickers={pickers} disabled={busy} rings={data?.style === 'rings'} labels={labels} error={error} />;
   return {
+    executionBlocked: !!data?.blocked || (!!host && !data && loading),
+    workflowRecovery,
     toolbar: {
-      primary: <WikiComposerControls pickers={pickers} disabled={busy} rings={data?.style === 'rings'} labels={labels} error={error} />,
+      primary: data?.localWorkflow ? <>{controls}<Alert severity='info'>{copy.localWorkflow}</Alert></> : controls,
       loading,
     },
-    actions,
+    actions: [...conversation.actions, ...actions],
     sendModes,
     defaultSendMode: typeof mode === 'string' && sendModes?.some(item => item.id === mode) ? mode : undefined,
-    dialogs: editing?.kind === 'goal'
+    dialogs: conversation.dialogs ?? (editing?.kind === 'goal'
       ? data?.goal && <GoalDialog client={data.goal} conversationId={conversationId} definitionId={definitionId} labels={goalLabels} onClose={close} />
       : editing && (
         <Dialog open fullWidth maxWidth='xs' onClose={saving ? undefined : close}>
@@ -350,6 +368,6 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
             }}>{copy.save}</Button>
           </DialogActions>
         </Dialog>
-      ),
+      )),
   };
 }

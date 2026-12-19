@@ -1,0 +1,10 @@
+{
+  "title": "$:/plugins/linonetwo/board",
+  "name": "Picnic board / 野餐看板",
+  "description": "A three-card Wiki workflow, tools and result view for TidGi.",
+  "author": "LinOnetwo",
+  "version": "1.0.0",
+  "core-version": ">=5.4.1",
+  "plugin-type": "plugin",
+  "list": "readme"
+}

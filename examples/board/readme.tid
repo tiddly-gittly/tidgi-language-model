@@ -1,0 +1,18 @@
+title: $:/plugins/linonetwo/board/readme
+type: text/vnd.tiddlywiki
+
+!! Picnic board / 野餐看板
+
+This is the live board. Chat cards show the snapshot at the time of each call.
+
+这里显示当前看板。聊天中的卡片保留每次调用当时的快照。
+
+<ul>
+<$list filter="[all[tiddlers+shadows]prefix[$:/plugins/linonetwo/board/Card/]tag[$:/plugins/linonetwo/board/Card]sort[title]]">
+<li><$list filter="[{$:/temp/linonetwo/board/highlight}addprefix[$:/plugins/linonetwo/board/Card/]match<currentTiddler>]" variable="highlight"><mark>★</mark> </$list><$link><$text text={{!!caption}}/></$link> · <$text text={{!!assignee}}/> · <code><$text text={{!!status}}/></code></li>
+</$list>
+</ul>
+
+Try asking: “List the picnic cards, then summarize their status. Don't change anything.”
+
+试着问：“请列出野餐看板上的卡片，再汇总各状态的数量。不要修改卡片。”

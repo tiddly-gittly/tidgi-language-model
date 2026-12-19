@@ -12,6 +12,7 @@ import type {
 import type { SharedModelAccount } from 'memeloop/device-network';
 
 import { resolveWikiAgentId } from './agentDiscovery';
+import type { WikiModelProvider } from './hostEnvironment';
 import { getWikiAgentHost, getWikiAgentObservables, type WikiAgentDesktopHost, type WikiWorkflow, type WikiWorkflowChoice, type WikiWorkspace } from './hostEnvironment';
 import { buildConversationDeepLink } from './relatedChats';
 import { deviceClient } from './wikiComposerDevice';
@@ -23,10 +24,13 @@ type Call = { signal: AbortSignal };
 export interface WikiExecutionDevices {
   local: { peerId: string; deviceName: string };
   selectedPeerId: string;
-  peers: readonly { peerId: string; displayName: string }[];
+  peers: readonly { peerId: string; displayName: string; paired: boolean }[];
 }
 
 export interface WikiComposerHost {
+  hasLocalWorkflow(conversationId: string, definitionId: string): Promise<boolean>;
+  getWikiProviders(conversationId: string, options: Call): Promise<WikiModelProvider[]>;
+  reviewWikiProvider(conversationId: string, providerId: string, options: Call): Promise<boolean>;
   getWorkspace(conversationId: string, options: Call): Promise<{ workspaces: readonly WikiWorkspace[]; selected: string | null }>;
   selectWorkspace(conversationId: string, workspaceId: string | null, options: Call): Promise<void>;
   getDevices(conversationId: string, options: Call): Promise<WikiExecutionDevices | undefined>;
@@ -42,6 +46,7 @@ export interface WikiComposerHost {
   saveInput(conversationId: string, definitionId: string, id: string, text: string, options: Call): Promise<void>;
   getSelectorStyle(): Promise<'rings' | 'dropdowns' | undefined>;
   subscribe(conversationId: string, definitionId: string, refresh: () => void): () => void;
+  watchWorkspace(workspaceId: string, refresh: () => void): () => void;
 }
 
 /**
@@ -243,6 +248,19 @@ export function createDesktopWikiAgentHostAdapter(): WikiAgentHostAdapter {
 
 function desktopComposer(): WikiComposerHost {
   return {
+    async hasLocalWorkflow(conversationId, definitionId) {
+      return await assertReady().agentDefinition?.hasLocalWikiWorkflow?.(conversationId, definitionId) ?? false;
+    },
+    async getWikiProviders(conversationId, { signal }) {
+      signal.throwIfAborted();
+      return await assertReady().externalAPI?.listWikiModelProviders?.(conversationId) ?? [];
+    },
+    async reviewWikiProvider(conversationId, providerId, { signal }) {
+      signal.throwIfAborted();
+      const result = await assertReady().externalAPI?.requestWikiModelProviderBinding?.(conversationId, providerId);
+      signal.throwIfAborted();
+      return result === 'authorized';
+    },
     async getWorkspace(conversationId, { signal }) {
       signal.throwIfAborted();
       const service = assertReady();
@@ -276,7 +294,10 @@ function desktopComposer(): WikiComposerHost {
       ]);
       signal.throwIfAborted();
       const peers = devices.filter(device => device.peerId !== local.peerId && device.trusted && device.capabilities.agentLoop);
-      return { local, peers, selectedPeerId: agent?.executionPeerId || local.peerId };
+      return {
+        local, selectedPeerId: agent?.executionPeerId || local.peerId,
+        peers: peers.map(({ peerId, displayName, trustMode }) => ({ peerId, displayName, paired: trustMode === 'local-pairing' })),
+      };
     },
     async selectDevice(conversationId, peerId, { signal }) {
       signal.throwIfAborted();
@@ -304,7 +325,7 @@ function desktopComposer(): WikiComposerHost {
       const scope = { workspaceId: workspace?.id, workspaceName: workspace?.name };
       const choices = await agentDefinition.getWorkflowChoices(conversationId, definitionId);
       signal.throwIfAborted();
-      const current = choices.find(item => item.definitionId === definitionId);
+      const current = choices.find(item => item.current) ?? choices.find(item => item.definitionId === definitionId && !item.wiki);
       if (!current || choices.length < 2) return;
       return {
         choices, current,
@@ -312,6 +333,15 @@ function desktopComposer(): WikiComposerHost {
           options.signal.throwIfAborted();
           const target = choices.find(item => item.key === key);
           if (!target || target.unavailable || current.key === key) return;
+          if (target.wiki || target.restoreBase) {
+            if (target.wiki && target.wiki.workspaceId !== workspace?.id) throw new Error('wiki_workflow_workspace_changed');
+            await agentDefinition.selectWikiWorkflow({
+              tabId: null, conversationId, expectedDefinitionId: definitionId, workspaceId: workspace?.id ?? '',
+              currentKey: current.key, targetKey: target.key,
+            });
+            options.signal.throwIfAborted();
+            return;
+          }
           await agentBrowser.switchChatAssistant({
             tabId: null, expectedConversationId: conversationId, expectedDefinitionId: definitionId, definitionId: target.definitionId,
             workflow: { scope, currentKey: current.key, targetKey: target.key },
@@ -347,6 +377,12 @@ function desktopComposer(): WikiComposerHost {
     async getSelectorStyle() {
       return serviceWindow()?.preference?.get('agentSelectorStyle');
     },
+    watchWorkspace(workspaceId, refresh) {
+      const incoming = getWikiAgentObservables()?.wiki?.getWikiChangeObserver$(workspaceId).subscribe(changes => {
+        if (Object.values(changes).some(change => change.composerChanged)) refresh();
+      });
+      return () => { incoming?.unsubscribe(); };
+    },
     subscribe(conversationId, _definitionId, refresh) {
       const sources = getWikiAgentObservables();
       const workflow = sources?.agentDefinition?.workflowChanged$.subscribe(refresh);
@@ -355,7 +391,7 @@ function desktopComposer(): WikiComposerHost {
       });
       let previousDevices: string | undefined;
       const devices = sources?.deviceNetwork?.devices$.subscribe(items => {
-        const key = JSON.stringify(items.map(item => [item.peerId, item.displayName, item.trusted, item.capabilities.agentLoop]));
+        const key = JSON.stringify(items.map(item => [item.peerId, item.displayName, item.trusted, item.trustMode, item.capabilities.agentLoop]));
         if (previousDevices !== undefined && previousDevices !== key) refresh();
         previousDevices = key;
       });

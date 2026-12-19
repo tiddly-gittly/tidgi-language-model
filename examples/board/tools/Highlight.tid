@@ -1,0 +1,9 @@
+title: $:/plugins/linonetwo/board/Tools/Highlight
+tags: $:/tags/AI/Tool
+name: board_highlight
+description: Highlight one sample picnic card in the bound Wiki view without changing its status.
+kind: action
+location: client
+parameters: {"type":"object","properties":{"id":{"type":"string","enum":["map","signs","water"]}},"required":["id"],"additionalProperties":false}
+action: $:/plugins/linonetwo/board/Highlight
+result: $:/plugins/linonetwo/board/HighlightResult

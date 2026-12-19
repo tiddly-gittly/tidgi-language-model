@@ -3,6 +3,7 @@ import {
   type AgentAttachmentInput,
   type AgentCommittedAttachment,
   type AgentConversationClient,
+  type AgentDeviceRpcRunTurnRequest,
   type AgentInstanceClient,
   type AgentModelConfig,
   AgentRunFailure,
@@ -11,6 +12,7 @@ import {
 } from 'memeloop';
 import { getWikiAgentHost, getWikiAgentObservables, type WikiAgentHostResult } from './hostEnvironment';
 import { executionDevice, uploadToDevice } from './wikiComposerDevice';
+import { waitForWikiRun } from './wikiRunStatus';
 
 const TIMELINE_PAGE_LIMIT = 50;
 const TIMELINE_PAGE_MAX_BYTES = 256 * 1024;
@@ -284,6 +286,46 @@ interface ActiveRun {
 const activeRuns = new Set<ActiveRun>();
 type Remote = Awaited<ReturnType<typeof executionDevice>>;
 
+export interface WikiBranchSubmission {
+  request: AgentDeviceRpcRunTurnRequest;
+  peerId: string | null;
+  runId?: string;
+}
+
+/** Reuse the normal execution target, attachment, cancellation and status
+ * pipeline, but never regenerate the host's durable replacement request. */
+export async function runWikiBranch(
+  submission: WikiBranchSubmission,
+  acknowledge: (handle: MemeLoopRunHandle, finished: boolean) => Promise<void>,
+  signal: AbortSignal,
+) {
+  const { request, peerId, runId } = submission;
+  const { conversationId, requestId, turnId } = request;
+  await withExecution(conversationId, signal, async ({ instance, remote, wait, signal: active }) => {
+    let handle: MemeLoopRunHandle;
+    if (runId) {
+      handle = { runId, conversationId, requestId, turnId, state: 'accepted' };
+    } else {
+      if (remote) {
+        for (const reference of request.userMessage?.attachments ?? []) {
+          await uploadToDevice(instance, remote.client, conversationId, reference, active);
+        }
+      }
+      active.throwIfAborted();
+      handle = remote ? await remote.client.runTurn(request) : unwrap(await instance.executeAgentRunForRenderer(request));
+      if (!handle.runId || handle.conversationId !== conversationId || handle.requestId !== requestId || handle.turnId !== turnId) {
+        throw new Error('wiki_branch_run_mismatch');
+      }
+      // Preserve even a late admission. Reloading should only resume observation.
+      await acknowledge(handle, false);
+    }
+    await wait(handle, requestId, turnId, async () => {
+      await remote?.sync(active);
+      await acknowledge(handle, true);
+    });
+  }, true, peerId);
+}
+
 async function withExecution<T>(
   conversationId: string,
   signal = new AbortController().signal,
@@ -293,18 +335,20 @@ async function withExecution<T>(
     definitionId: string;
     remote: Remote;
     modelConfig?: AgentModelConfig;
-    wait: (handle: MemeLoopRunHandle, requestId: string, turnId?: string) => Promise<void>;
+    wait: (handle: MemeLoopRunHandle, requestId: string, turnId?: string, onTerminal?: () => Promise<void>) => Promise<void>;
   }) => Promise<T>,
   pinModel = true,
+  pinnedPeer?: string | null,
 ): Promise<T> {
   signal.throwIfAborted();
   const instance = requireAgentInstance();
   const agent = await instance.getAgentMetadata(conversationId);
   signal.throwIfAborted();
-  if (!agent || agent.id !== conversationId) throw new Error('agent_conversation_not_found');
+  if (!agent || agent.closed || agent.id !== conversationId) throw new Error('agent_conversation_not_found');
   const remote = await executionDevice(getWikiAgentHost()!, conversationId, agent.executionPeerId);
   signal.throwIfAborted();
-  const modelConfig = remote && pinModel ? await instance.pinConversationModelConfig(conversationId) : undefined;
+  if (pinnedPeer !== undefined && (remote?.peerId ?? null) !== pinnedPeer) throw new Error('wiki_branch_execution_target_changed');
+  const modelConfig = remote && pinModel && pinnedPeer === undefined ? await instance.pinConversationModelConfig(conversationId) : undefined;
   await remote?.sync(signal);
   signal.throwIfAborted();
   const stop = new AbortController();
@@ -321,7 +365,7 @@ async function withExecution<T>(
   try {
     const result = await execute({
       signal: executionSignal, instance, definitionId: agent.agentDefId, remote, modelConfig,
-      async wait(handle, requestId, turnId) {
+      async wait(handle, requestId, turnId, onTerminal) {
         if (!handle.runId || handle.conversationId !== conversationId ||
           handle.requestId !== requestId || (turnId && handle.turnId !== turnId)) {
           throw new Error('durable_agent_run_identity_mismatch');
@@ -330,8 +374,11 @@ async function withExecution<T>(
         let cancellation: Promise<unknown> | undefined;
         run.state = handle.state;
         run.cancel = () => cancellation ??= remote ? remote.client.cancel({ runId }) : instance.cancelAgentRun(runId);
-        await waitForRun(run, handle, executionSignal, async () =>
-          remote ? (await remote.client.getRunStatus({ runId }, { signal: executionSignal })).status ?? undefined : instance.getAgentRunStatus(runId));
+        // Stop may be requested while an uninterruptible admission IPC is in
+        // flight. It is distinct from simply detaching a Wiki branch view.
+        if (onTerminal && stop.signal.aborted) await run.cancel();
+        await waitForRun(run, handle, executionSignal, !!remote, async () =>
+          remote ? (await remote.client.getRunStatus({ runId }, { signal: executionSignal })).status ?? undefined : instance.getAgentRunStatus(runId), onTerminal);
       },
     });
     signal.throwIfAborted();
@@ -339,7 +386,7 @@ async function withExecution<T>(
   } finally {
     activeRuns.delete(run);
     // A terminal failure or cancellation may also have appended events.
-    if (remote && !signal.aborted) {
+    if (remote && pinnedPeer === undefined && !signal.aborted) {
       await remote.sync(signal).catch((error: unknown) => {
         void getWikiAgentHost()?.native?.log('warn', 'Failed to sync remote Wiki conversation', { conversationId, error }).catch(() => undefined);
       });
@@ -347,39 +394,30 @@ async function withExecution<T>(
   }
 }
 
-async function waitForRun(run: ActiveRun, handle: MemeLoopRunHandle, signal: AbortSignal, load: () => Promise<MemeLoopRunStatus | undefined>) {
+async function waitForRun(
+  run: ActiveRun,
+  handle: MemeLoopRunHandle,
+  signal: AbortSignal,
+  remote: boolean,
+  load: () => Promise<MemeLoopRunStatus | undefined>,
+  onTerminal?: () => Promise<void>,
+) {
   const cancel = () => {
+    // A Wiki branch survives its view; explicit Stop still uses activeRuns.
+    if (onTerminal) return;
     void run.cancel().catch(() => undefined);
   };
   signal.addEventListener('abort', cancel, { once: true });
   if (signal.aborted) cancel();
   try {
-    for (;;) {
-      signal.throwIfAborted();
-      const status = await load();
-      signal.throwIfAborted();
-      if (!status) throw new Error('durable_agent_run_disappeared');
-      if (status.runId !== handle.runId || status.conversationId !== handle.conversationId ||
-        status.requestId !== handle.requestId || status.turnId !== handle.turnId) throw new Error('durable_agent_run_identity_mismatch');
-      run.state = status.state;
-      if (status.state === 'completed') return;
-      if (status.state === 'failed') {
-        if (status.error) throw new AgentRunFailure(status.error);
-        throw new Error('agent_run_failed');
-      }
-      if (status.state === 'cancelled') throw new Error('agent_run_cancelled');
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          signal.removeEventListener('abort', onAbort);
-          resolve();
-        }, 100);
-        const onAbort = () => {
-          clearTimeout(timer);
-          reject(signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'));
-        };
-        signal.addEventListener('abort', onAbort, { once: true });
-      });
+    const status = await waitForWikiRun(handle, signal, remote, load, state => { run.state = state; });
+    signal.throwIfAborted();
+    await onTerminal?.();
+    if (status.state === 'failed') {
+      if (status.error) throw new AgentRunFailure(status.error);
+      throw new Error('agent_run_failed');
     }
+    if (status.state === 'cancelled') throw new Error('agent_run_cancelled');
   } finally {
     signal.removeEventListener('abort', cancel);
   }

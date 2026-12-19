@@ -32,18 +32,36 @@ afterEach(() => {
 });
 
 describe('Wiki durable runs', () => {
-  it('forwards workflow delivery and removes every timer listener on normal completion', async () => {
+  it('observes queue and completion without polling the local runtime, then detaches', async () => {
     vi.useFakeTimers();
     const { instance, send, controller, handle } = desktop();
     const add = vi.spyOn(AbortSignal.prototype, 'addEventListener');
     const remove = vi.spyOn(AbortSignal.prototype, 'removeEventListener');
-    let polls = 0;
-    instance.getAgentRunStatus.mockImplementation(async () => ({ ...handle, state: ++polls > 20 ? 'completed' : 'running' }));
-    const result = send();
-    await vi.advanceTimersByTimeAsync(2100);
-    await result;
+    const unsubscribe = vi.fn();
+    let update!: (value: typeof handle) => void;
+    const subscribeToAgentRunStatus = vi.fn(() => ({
+      subscribe(listener: typeof update) {
+        update = listener;
+        return { unsubscribe };
+      },
+    }));
+    const previous = window.observables;
+    window.observables = { agentInstance: { subscribeToAgentRunStatus } } as unknown as typeof previous;
+    try {
+      const result = send();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(subscribeToAgentRunStatus).toHaveBeenCalledWith('chat', 'run');
+      update({ ...handle, state: 'queued' });
+      update({ ...handle, state: 'running' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      update({ ...handle, state: 'completed' });
+      await result;
+    } finally {
+      window.observables = previous;
+    }
     expect(instance.prepareAgentDeviceRpcRunTurnForRenderer).toHaveBeenCalledWith(expect.objectContaining({ sendMode: 'queue', target: { kind: 'local' } }));
-    expect(polls).toBe(21);
+    expect(instance.getAgentRunStatus).not.toHaveBeenCalled();
+    expect(unsubscribe).toHaveBeenCalledOnce();
     expect(add.mock.calls.length).toBeGreaterThan(0);
     for (const [, listener] of add.mock.calls) expect(remove).toHaveBeenCalledWith('abort', listener);
     controller.abort();
@@ -82,7 +100,7 @@ describe('Wiki durable runs', () => {
     await createWikiAgentInstanceClient().cancelAgent('chat');
     expect(instance.cancelAgentRun).toHaveBeenCalledExactlyOnceWith('run');
     expect(instance.cancelAgent).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersToNextTimerAsync();
     await result;
   });
 

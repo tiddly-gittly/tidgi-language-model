@@ -26,6 +26,7 @@ describe('WikiHistory', () => {
     getAgentConversationListPage: vi.fn(),
     deleteAgent: vi.fn(),
     restoreConversation: vi.fn(),
+    purgeConversation: vi.fn(),
   };
 
   beforeEach(() => {
@@ -133,5 +134,20 @@ describe('WikiHistory', () => {
     expect(service.getAgents).toHaveBeenCalledExactlyOnceWith(1, 1, { closed: false });
     expect(onOpen).toHaveBeenCalledExactlyOnceWith('other');
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('only purges a trashed chat after explicit confirmation naming that chat', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    service.getAgentConversationListPage.mockResolvedValue(page('old', 'Old notes'));
+    await click('Chat history');
+    expect(document.querySelector('[aria-label^="Delete permanently"]')).toBeNull();
+    await click('Trash');
+    await click('Delete permanently: Old notes');
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Old notes'));
+    expect(service.purgeConversation).not.toHaveBeenCalled();
+    await click('Delete permanently: Old notes');
+    expect(service.purgeConversation).toHaveBeenCalledExactlyOnceWith('old');
+    expect(service.restoreConversation).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 });

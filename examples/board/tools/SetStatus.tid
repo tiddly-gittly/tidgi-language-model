@@ -1,0 +1,9 @@
+title: $:/plugins/linonetwo/board/Tools/SetStatus
+tags: $:/tags/AI/Tool
+name: board_set_status
+kind: action
+location: wiki
+description: Change only the status of one sample picnic card, then return its ID and stored status.
+parameters: {"type":"object","properties":{"id":{"type":"string","enum":["map","signs","water"]},"status":{"type":"string","enum":["todo","doing","done"]}},"required":["id","status"],"additionalProperties":false}
+action: $:/plugins/linonetwo/board/SetStatus
+result: $:/plugins/linonetwo/board/StatusResult

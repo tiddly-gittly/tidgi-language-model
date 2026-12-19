@@ -1,0 +1,5 @@
+title: $:/plugins/linonetwo/board/HighlightResult
+type: text/vnd.tiddlywiki
+
+\whitespace trim
+<$text text={{$:/temp/linonetwo/board/highlight}}/>

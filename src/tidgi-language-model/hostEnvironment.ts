@@ -40,6 +40,9 @@ export interface WikiWorkflowChoice {
   definitionId: string;
   assistant: string;
   unavailable?: boolean;
+  current?: boolean;
+  restoreBase?: boolean;
+  wiki?: { workspaceId: string; title: string; description?: string; plugin?: string; version?: string; approved: boolean };
   scriptName?: string;
   builtinId?: string;
 }
@@ -52,6 +55,15 @@ export interface WikiWorkspace {
   wikiFolderLocation?: string;
   isSubWiki?: boolean;
   mainWikiID?: string;
+}
+
+export interface WikiModelProvider {
+  providerId: string;
+  workspaceId: string;
+  name: string;
+  plugin: string;
+  models: ProviderAccountConfig['models'];
+  authorized: boolean;
 }
 
 export interface WikiAgentDesktopHost {
@@ -68,7 +80,11 @@ export interface WikiAgentDesktopHost {
     finishOperation(operationId: string): Promise<void>;
   };
   agentDefinition?: {
+    hasLocalWikiWorkflow?(conversationId: string, definitionId: string): Promise<boolean>;
     getWorkflowChoices?(conversationId: string, expectedDefinitionId: string): Promise<WikiWorkflowChoice[]>;
+    selectWikiWorkflow(request: {
+      conversationId: string; expectedDefinitionId: string; tabId: null; workspaceId: string; currentKey: string; targetKey: string;
+    }): Promise<boolean>;
     getAgentDefs(): Promise<readonly AgentDefinition[]>;
     getAgentDef(definitionId: string): Promise<AgentDefinition | undefined>;
   };
@@ -129,6 +145,8 @@ export interface WikiAgentDesktopHost {
     resolveAskQuestion(conversationId: string, questionId: string, answer: string): Promise<void>;
   };
   externalAPI?: {
+    listWikiModelProviders?(conversationId: string): Promise<WikiModelProvider[]>;
+    requestWikiModelProviderBinding?(conversationId: string, providerId: string): Promise<'authorized' | 'revoked' | 'cancelled' | 'unavailable'>;
     getAIConfig(): Promise<{ default?: AgentModelConfig }>;
     getProviderAccounts(): Promise<readonly ProviderAccountConfig[]>;
     getProviderCatalog(): Promise<{ catalog: ModelCatalog }>;
@@ -144,15 +162,17 @@ export type WikiAgentHostResult<T> =
   | { kind: 'agent-run-error'; error: AgentRunError };
 
 interface WikiAgentObservable<T> {
-  subscribe(listener: (value: T) => void): { unsubscribe(): void };
+  subscribe(listener: (value: T) => void, error?: (reason: unknown) => void): { unsubscribe(): void };
 }
 
 export interface WikiAgentDesktopObservables {
+  wiki?: { getWikiChangeObserver$(workspaceId: string): WikiAgentObservable<Record<string, { composerChanged?: boolean }>> };
   agentDefinition?: { workflowChanged$: WikiAgentObservable<string> };
   deviceNetwork?: { devices$: WikiAgentObservable<readonly Device[]> };
   agentInstance?: {
     conversationWorkspaceChanged$?: WikiAgentObservable<{ conversationId: string; workspaceId: string | null }>;
     subscribeToAgentUpdates(agentId: string): WikiAgentObservable<AgentRuntimeView | undefined>;
+    subscribeToAgentRunStatus?(conversationId: string, runId: string): WikiAgentObservable<MemeLoopRunStatus | undefined>;
     subscribeToConversationUpdates(conversationId: string): WikiAgentObservable<AgentConversationUpdate>;
   };
 }

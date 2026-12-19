@@ -1,5 +1,6 @@
 import AddCommentOutlined from '@mui/icons-material/AddCommentOutlined';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
+import DeleteForeverOutlined from '@mui/icons-material/DeleteForeverOutlined';
 import History from '@mui/icons-material/History';
 import Restore from '@mui/icons-material/Restore';
 import { Alert, Box, Button, IconButton, List, ListItem, ListItemButton, ListItemText, Popover, TextField, Typography } from '@mui/material';
@@ -14,9 +15,10 @@ type HistoryService = Pick<NonNullable<WikiAgentDesktopHost['agentInstance']>, '
   getAgentConversationListPage(localNodeId: string, options: GetConversationListPageOptions): Promise<ConversationListPage>;
   getAgents(page: number, pageSize: number, options?: { closed?: boolean; searchName?: string }): Promise<AgentInstanceMetadata[]>;
   restoreConversation(agentId: string): Promise<void>;
+  purgeConversation?(agentId: string): Promise<void>;
 };
 
-interface HistoryUpdates {
+export interface HistoryUpdates {
   subscribeToConversationListUpdates?(): { subscribe(listener: () => void): { unsubscribe(): void } };
 }
 
@@ -72,6 +74,7 @@ interface WikiHistoryProps {
 export function WikiHistory({ conversationId, onOpen, language }: WikiHistoryProps) {
   const labels = historyLabels[resolveWikiAgentLocale(language)];
   const common = getWikiAgentLabels(language);
+  const canPurge = typeof (getWikiAgentHost()?.agentInstance as HistoryService | undefined)?.purgeConversation === 'function';
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [trash, setTrash] = useState(false);
@@ -126,7 +129,8 @@ export function WikiHistory({ conversationId, onOpen, language }: WikiHistoryPro
     setPosition({});
   }
 
-  async function change(id?: string) {
+  async function change(id?: string, purgeTitle?: string) {
+    if (purgeTitle !== undefined && (!trash || !window.confirm(`${labels.confirmPurge}\n${purgeTitle}`))) return;
     setBusy(true);
     setActionFailed(false);
     try {
@@ -135,10 +139,13 @@ export function WikiHistory({ conversationId, onOpen, language }: WikiHistoryPro
         const current = await service.getAgentMetadata(conversationId);
         select((await service.createAgent(current?.agentDefId || 'memeloop:general-assistant')).id);
       } else {
-        if (trash) await service.restoreConversation(id);
+        if (purgeTitle !== undefined) {
+          if (!service.purgeConversation) throw new Error('conversation_purge_unavailable');
+          await service.purgeConversation(id);
+        } else if (trash) await service.restoreConversation(id);
         else await service.deleteAgent(id);
         setPosition({});
-        if (!trash && id === conversationId) select(await resolveWikiAgentId(undefined, service));
+        if ((!trash || purgeTitle !== undefined) && id === conversationId) select(await resolveWikiAgentId(undefined, service));
       }
     } catch {
       setActionFailed(true);
@@ -219,6 +226,17 @@ export function WikiHistory({ conversationId, onOpen, language }: WikiHistoryPro
                   <IconButton size='small' disabled={busy} title={action} aria-label={action} onClick={() => void change(id)}>
                     {trash ? <Restore fontSize='small' /> : <DeleteOutlined fontSize='small' />}
                   </IconButton>
+                  {trash && canPurge && (
+                    <IconButton
+                      size='small'
+                      disabled={busy}
+                      title={`${labels.purge}: ${name}`}
+                      aria-label={`${labels.purge}: ${name}`}
+                      onClick={() => void change(id, name)}
+                    >
+                      <DeleteForeverOutlined fontSize='small' />
+                    </IconButton>
+                  )}
                 </ListItem>
               );
             })}

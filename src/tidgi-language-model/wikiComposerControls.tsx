@@ -6,6 +6,7 @@ import PsychologyOutlined from '@mui/icons-material/PsychologyOutlined';
 import SmartToyOutlined from '@mui/icons-material/SmartToyOutlined';
 import { Box, createFilterOptions } from '@mui/material';
 import type { ReactNode } from 'react';
+import { WIKI_AGENT_HOST_LIMITS } from './hostAdapter';
 import type { WikiAgentLabels } from './labels';
 
 export interface PickerOption {
@@ -24,7 +25,10 @@ export interface Picker {
   choose: (key: string) => void;
 }
 
-const filterOptions = createFilterOptions<PickerOption>({ stringify: option => [option.label, option.detail, option.search].join(' ') });
+const filterOptions = createFilterOptions<PickerOption>({
+  limit: WIKI_AGENT_HOST_LIMITS.modelOptions,
+  stringify: option => [option.label, option.detail, option.search].join(' '),
+});
 const icons: Record<string, ReactNode> = {
   'model-selector-button': <SmartToyOutlined />,
   'conversation-workspace-select': <FolderOpenOutlined />,
@@ -51,6 +55,9 @@ export function WikiComposerControls({ pickers, rings, disabled, labels, error }
       disabled={disabled}
       disableClearable
       filterOptions={filterOptions}
+      slotProps={rings ? undefined : {
+        popper: { className: 'memeloop-tw-picker-options' },
+      }}
       getOptionLabel={item => item.label}
       getOptionKey={item => item.key}
       describeOption={item => [item.label, item.detail].filter(Boolean).join(' · ')}
@@ -59,7 +66,12 @@ export function WikiComposerControls({ pickers, rings, disabled, labels, error }
     />
   ));
   return (
-    <Box role='group' aria-label={labels.agentControls} sx={{ display: 'flex', flexWrap: 'wrap', minWidth: 0, flex: 1, gap: 0.5 }}>
+    <Box
+      role='group'
+      aria-label={labels.agentControls}
+      className={rings ? undefined : 'memeloop-tw-pickers'}
+      sx={{ display: 'flex', flexWrap: 'wrap', minWidth: 0, flex: 1, gap: 0.5 }}
+    >
       {rings ? <SelectorRings labels={{ selectorRings: labels.agentControls }} disabled={disabled}>{controls}</SelectorRings> : controls}
       {error && <span role='alert' className='memeloop-tw-chat__control-error'>{error}</span>}
     </Box>
