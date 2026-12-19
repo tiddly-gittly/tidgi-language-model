@@ -5,7 +5,7 @@ import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import PsychologyOutlined from '@mui/icons-material/PsychologyOutlined';
 import SmartToyOutlined from '@mui/icons-material/SmartToyOutlined';
 import { Box, createFilterOptions } from '@mui/material';
-import type { ReactNode } from 'react';
+import type { ReactNode, SyntheticEvent } from 'react';
 import { WIKI_AGENT_HOST_LIMITS } from './hostAdapter';
 import type { WikiAgentLabels } from './labels';
 
@@ -35,6 +35,13 @@ const icons: Record<string, ReactNode> = {
   'conversation-workflow-select': <AccountTreeOutlined />,
   'conversation-reasoning-effort': <PsychologyOutlined />,
 };
+
+// Android WebView can scroll to the old caret again when MUI restores the selected label.
+function showLabelStart({ target }: SyntheticEvent) {
+  if (target instanceof HTMLInputElement && target.matches('[role="combobox"]:not(:focus)') && target.scrollLeft) {
+    target.scrollLeft = 0;
+  }
+}
 
 export function WikiComposerControls({ pickers, rings, disabled, labels, error }: {
   pickers: Picker[];
@@ -70,6 +77,8 @@ export function WikiComposerControls({ pickers, rings, disabled, labels, error }
       role='group'
       aria-label={labels.agentControls}
       className={rings ? undefined : 'memeloop-tw-pickers'}
+      onBlurCapture={showLabelStart}
+      onScrollCapture={showLabelStart}
       sx={{ display: 'flex', flexWrap: 'wrap', minWidth: 0, flex: 1, gap: 0.5 }}
     >
       {rings ? <SelectorRings labels={{ selectorRings: labels.agentControls }} disabled={disabled}>{controls}</SelectorRings> : controls}
