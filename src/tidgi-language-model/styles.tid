@@ -19,6 +19,13 @@ type: text/css
   color-scheme: dark;
 }
 
+/* A Wiki template lays out its own blocks inside the chat's pre-wrapped text. */
+.memeloop-tw-slot {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 .memeloop-tw-chat {
   container-name: memeloop-chat;
   container-type: inline-size;
