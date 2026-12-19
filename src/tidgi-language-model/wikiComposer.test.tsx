@@ -88,7 +88,7 @@ describe('Wiki composer', () => {
     const load = () => hostAdapter.composer!.getWorkflowChoices('chat', 'current', { id: 'here', name: 'Here' }, call);
     await (await load())?.switchTo('two', call);
     const scope = { workspaceId: 'here', workspaceName: 'Here' };
-    expect(definition.getWorkflowChoices).toHaveBeenCalledWith('current', scope);
+    expect(definition.getWorkflowChoices).toHaveBeenCalledWith('chat', 'current');
     expect(browser.switchChatAssistant).toHaveBeenCalledExactlyOnceWith({
       tabId: null, expectedConversationId: 'chat', expectedDefinitionId: 'current', definitionId: 'other',
       workflow: { currentKey: 'one', targetKey: 'two', scope },

@@ -39,6 +39,7 @@ export interface WikiWorkflowChoice {
   key: string;
   definitionId: string;
   assistant: string;
+  unavailable?: boolean;
   scriptName?: string;
   builtinId?: string;
 }
@@ -67,7 +68,7 @@ export interface WikiAgentDesktopHost {
     finishOperation(operationId: string): Promise<void>;
   };
   agentDefinition?: {
-    getWorkflowChoices?(definitionId: string, scope: WorkflowScope): Promise<WikiWorkflowChoice[]>;
+    getWorkflowChoices?(conversationId: string, expectedDefinitionId: string): Promise<WikiWorkflowChoice[]>;
     getAgentDefs(): Promise<readonly AgentDefinition[]>;
     getAgentDef(definitionId: string): Promise<AgentDefinition | undefined>;
   };

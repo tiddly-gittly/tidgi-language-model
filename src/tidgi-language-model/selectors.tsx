@@ -254,6 +254,7 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
   const workflows = data?.workflows;
   if (workflows) {
     const options = workflows.choices.map(item => {
+      if (item.unavailable) return { key: item.key, label: copy.chooseWorkflow, disabled: true };
       const script = item.builtinId === 'builtin:agent-tool-loop/default' ? copy.defaultWorkflow : item.scriptName;
       return { key: item.key, label: script ? `${script} · ${item.assistant}` : item.assistant };
     });

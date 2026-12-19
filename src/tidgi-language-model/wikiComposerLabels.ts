@@ -18,13 +18,14 @@ const copy = {
 
 export function composerCopy(language: string) {
   const locale = resolveWikiAgentLocale(language);
-  const [workflow, defaultWorkflow] = {
-    en: ['Workflow', 'Default'], fr: ['Flux de travail', 'Par défaut'], ja: ['ワークフロー', '既定'],
-    ru: ['Рабочий процесс', 'По умолчанию'], 'zh-Hans': ['工作流', '默认'], 'zh-Hant': ['工作流程', '預設'],
+  const [workflow, defaultWorkflow, chooseWorkflow] = {
+    en: ['Workflow', 'Default', 'Select a workflow'], fr: ['Flux de travail', 'Par défaut', 'Choisir un flux de travail'],
+    ja: ['ワークフロー', '既定', 'ワークフローを選択'], ru: ['Рабочий процесс', 'По умолчанию', 'Выберите рабочий процесс'],
+    'zh-Hans': ['工作流', '默认', '请选择工作流'], 'zh-Hant': ['工作流程', '預設', '請選擇工作流程'],
   }[locale];
   const [workspace, none, device, local, parameters, reasoningEffort, temperature, maxOutputTokens, defaultValue, save, ...modes] = copy[locale];
   return {
-    locale, workspace, none, device, local, parameters, reasoningEffort, temperature, maxOutputTokens, defaultValue, save, workflow, defaultWorkflow,
+    locale, workspace, none, device, local, parameters, reasoningEffort, temperature, maxOutputTokens, defaultValue, save, workflow, defaultWorkflow, chooseWorkflow,
     mode(mode: WorkflowSendMode, workflowId?: string) {
       const index = ['supplement', 'queue', 'interrupt', 'compactFirst'].indexOf(mode.id);
       if (index === -1 || (workflowId ? workflowId !== 'builtin:agent-tool-loop/default' : mode.label !== copy.en[10 + index])) return mode;

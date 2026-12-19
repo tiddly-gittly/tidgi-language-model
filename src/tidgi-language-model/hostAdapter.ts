@@ -302,7 +302,7 @@ function desktopComposer(): WikiComposerHost {
       const { agentBrowser, agentDefinition } = assertReady();
       if (!agentBrowser || !agentDefinition?.getWorkflowChoices) return;
       const scope = { workspaceId: workspace?.id, workspaceName: workspace?.name };
-      const choices = await agentDefinition.getWorkflowChoices(definitionId, scope);
+      const choices = await agentDefinition.getWorkflowChoices(conversationId, definitionId);
       signal.throwIfAborted();
       const current = choices.find(item => item.definitionId === definitionId);
       if (!current || choices.length < 2) return;
@@ -311,7 +311,7 @@ function desktopComposer(): WikiComposerHost {
         async switchTo(key, options) {
           options.signal.throwIfAborted();
           const target = choices.find(item => item.key === key);
-          if (!target || current.key === key) return;
+          if (!target || target.unavailable || current.key === key) return;
           await agentBrowser.switchChatAssistant({
             tabId: null, expectedConversationId: conversationId, expectedDefinitionId: definitionId, definitionId: target.definitionId,
             workflow: { scope, currentKey: current.key, targetKey: target.key },
