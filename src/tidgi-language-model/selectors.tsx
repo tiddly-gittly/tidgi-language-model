@@ -53,11 +53,10 @@ async function loadComposer({ hostAdapter, conversationId, definitionId }: Pick<
       hostAdapter.logError('MemeLoop Wiki composer data unavailable', error);
     }
   }
-  const [devices, workspace, model, style] = await Promise.all([
+  const [devices, workspace, model] = await Promise.all([
     read(host?.getDevices(conversationId, call)),
     read(host?.getWorkspace(conversationId, call)),
     read(hostAdapter.getModelConfig(conversationId, definitionId, call)),
-    read(host?.getSelectorStyle()),
   ]);
   signal.throwIfAborted();
   const local = devices?.local;
@@ -91,7 +90,7 @@ async function loadComposer({ hostAdapter, conversationId, definitionId }: Pick<
     ...directory ?? [],
   ], catalog, config, wikiProviders?.filter(provider => provider.workspaceId === selectedWorkspace?.id), local?.peerId);
   const goal = workflow.goal || workflow.composerActions?.some(item => item.handler === 'goal') ? host?.goalClient(peerId) : undefined;
-  return { devices, workspace, models, config, style, workflows, workflow, goal, failed, localWorkflow, blocked, workflowUnknown };
+  return { devices, workspace, models, config, workflows, workflow, goal, failed, localWorkflow, blocked, workflowUnknown };
 }
 
 type Editing = { kind: 'parameters'; value: AgentModelParameters } | { kind: 'input'; action: WorkflowComposerAction; value: string } | { kind: 'goal' };
@@ -103,6 +102,8 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [rings, setRings] = useState(false);
+  useEffect(() => host?.watchSelectorStyle(setRings), [host]);
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<Editing>();
   const pending = useRef<AbortController>();
@@ -216,7 +217,7 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
       run: () => { setEditing({ kind: 'parameters', value: { ...config.parameters } }); },
     });
     const effort = fields.find(field => field.key === 'reasoningEffort');
-    if (data.style === 'rings' && effort) {
+    if (rings && effort) {
       const options = [{ key: '', label: copy.defaultValue }, ...effort.options.map(key => ({ key, label: effortLabels[key] }))];
       pickers.push({
         id: 'conversation-reasoning-effort', label: copy.reasoningEffort, options,
@@ -320,7 +321,7 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
   }
   const sendModes = useMemo(() => workflow?.sendModes?.map(mode => copy.mode(mode, workflow.workflowId)), [copy, workflow]);
   const mode = workflow && (workflow.defaultSendMode ?? resolveWorkflowSettings(workflow, undefined).defaultSendMode);
-  const controls = <WikiComposerControls pickers={pickers} disabled={busy} rings={data?.style === 'rings'} labels={labels} error={error} />;
+  const controls = <WikiComposerControls pickers={pickers} disabled={busy} rings={rings} labels={labels} error={error} />;
   return {
     executionBlocked: !!data?.blocked || (!!host && !data && loading),
     workflowRecovery,

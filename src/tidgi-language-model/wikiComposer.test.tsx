@@ -23,7 +23,7 @@ async function renderComposer(hostAdapter: ReturnType<typeof createDesktopWikiAg
     current: () => result,
     controls() {
       const controls = result.toolbar.primary;
-      if (!isValidElement<{ pickers: Picker[]; disabled: boolean; error?: string }>(controls)) throw new Error('no composer controls');
+      if (!isValidElement<{ pickers: Picker[]; rings: boolean; disabled: boolean; error?: string }>(controls)) throw new Error('no composer controls');
       return controls.props;
     },
     dispose: async () => { await act(async () => { root.unmount(); }); },
@@ -334,35 +334,49 @@ describe('Wiki composer', () => {
     expect(browser.switchChatAssistant).not.toHaveBeenCalled();
   });
 
-  it('projects owner-aware controls, modes and actions for the shared shell', async () => {
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    const { hostAdapter, instance } = setup();
-    const root = createRoot(document.createElement('div'));
-    let result!: WikiComposerResult;
-    function Probe() {
-      result = useWikiComposer({ conversationId: 'chat', definitionId: 'current', disabled: false, language: 'zh-Hans', labels: getWikiAgentLabels('zh-Hans'), hostAdapter });
-      return null;
-    }
+  it('switches live between rings and dropdowns without reloading the conversation or its catalogs', async () => {
+    const { hostAdapter, instance, definition } = setup();
+    const unsubscribe = vi.fn();
+    const subscribe = vi.fn((_listener: (value: { agentSelectorStyle: 'rings' | 'dropdowns' }) => void) => ({ unsubscribe }));
+    vi.stubGlobal('observables', { preference: { preference$: { subscribe } } });
+    const view = await renderComposer(hostAdapter);
+    const emit = subscribe.mock.calls[0][0];
     try {
-      await act(async () => { root.render(<Probe />); });
+      for (const agentSelectorStyle of ['dropdowns', 'rings', 'dropdowns'] as const) {
+        await act(async () => { emit({ agentSelectorStyle }); });
+        expect(view.controls().rings).toBe(agentSelectorStyle === 'rings');
+        expect(view.controls().pickers[0].selected?.label).toBe('Example');
+      }
+      expect(definition.getWorkflowChoices).toHaveBeenCalledOnce();
+      expect(instance.updateAgent).not.toHaveBeenCalled();
+    } finally {
+      await view.dispose();
+    }
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('projects owner-aware controls, modes and actions for the shared shell', async () => {
+    const { hostAdapter, instance } = setup();
+    const view = await renderComposer(hostAdapter);
+    try {
+      const result = view.current();
       expect(result.sendModes).toEqual([{ id: 'queue', label: 'My queue' }]);
       expect(result.defaultSendMode).toBe('queue');
       expect(result.actions.map(item => item.id)).toEqual([
         'prompt-edit-action', 'prompt-preview-action', 'bind-conversation-entries', 'conversation-model-parameters', 'workflow-action-extra',
       ]);
-      const controls = result.toolbar.primary;
-      if (!isValidElement<{ pickers: Picker[]; rings: boolean }>(controls)) throw new Error('no composer controls');
-      expect(controls.props.rings).toBe(true);
-      expect(controls.props.pickers.find(item => item.id === 'conversation-workflow-select')?.selected?.key).toBe('one');
-      const [models] = controls.props.pickers;
+      const { rings, pickers } = view.controls();
+      expect(rings).toBe(true);
+      expect(pickers.find(item => item.id === 'conversation-workflow-select')?.selected?.key).toBe('one');
+      const [models] = pickers;
       expect(models.options).toHaveLength(2);
       expect(models.selected?.label).toBe('Example');
       expect(models.selected?.search).toContain('wire');
-      expect(controls.props.pickers.find(item => item.id === 'execution-target-select')?.options.map(item => item.key)).toEqual(['self', 'trusted']);
+      expect(pickers.find(item => item.id === 'execution-target-select')?.options.map(item => item.key)).toEqual(['self', 'trusted']);
       await act(async () => { models.choose(models.options[1].key); });
       expect(instance.updateAgent).toHaveBeenCalledWith('chat', { modelConfig: { ownerPeerId: 'trusted', providerId: 'provider', modelId: 'alias' } });
     } finally {
-      await act(async () => { root.unmount(); });
+      await view.dispose();
     }
   });
 });

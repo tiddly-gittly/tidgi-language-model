@@ -79,16 +79,38 @@ describe('Wiki durable runs', () => {
     expect(instance.cancelAgent).not.toHaveBeenCalled();
   });
 
-  it('cancels a late accepted handle once, including when cancellation IPC fails', async () => {
+  it('leaves a late admission with the host after switching sidebar tabs', async () => {
     const { instance, controller, handle, send } = desktop();
     instance.executeAgentRunForRenderer.mockImplementation(async request => {
       controller.abort();
       return { kind: 'success', value: { ...handle, requestId: request.requestId, turnId: request.turnId } };
     });
-    instance.cancelAgentRun.mockRejectedValue(new Error('disconnected'));
     await expect(send()).rejects.toMatchObject({ name: 'AbortError' });
-    expect(instance.cancelAgentRun).toHaveBeenCalledExactlyOnceWith('run');
+    expect(instance.cancelAgentRun).not.toHaveBeenCalled();
     expect(instance.getAgentRunStatus).not.toHaveBeenCalled();
+  });
+
+  it('releases the status subscription when a running conversation leaves the sidebar', async () => {
+    const { instance, controller, handle, send } = desktop();
+    const unsubscribe = vi.fn();
+    const observed = Promise.withResolvers<undefined>();
+    const subscribe = (receive: (status: typeof handle) => void) => {
+      receive({ ...handle, state: 'running' });
+      observed.resolve(undefined);
+      return { unsubscribe };
+    };
+    vi.stubGlobal('observables', { agentInstance: { subscribeToAgentRunStatus: () => ({ subscribe }) } });
+    try {
+      const waiting = send();
+      await observed.promise;
+      controller.abort();
+      await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      expect(instance.cancelAgentRun).not.toHaveBeenCalled();
+      expect(instance.cancelAgent).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('stops an exact continuation run without cancelling the entire conversation', async () => {

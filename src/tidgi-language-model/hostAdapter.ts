@@ -44,7 +44,7 @@ export interface WikiComposerHost {
   } | undefined>;
   goalClient(peerId?: string): GoalClient | undefined;
   saveInput(conversationId: string, definitionId: string, id: string, text: string, options: Call): Promise<void>;
-  getSelectorStyle(): Promise<'rings' | 'dropdowns' | undefined>;
+  watchSelectorStyle(onChange: (rings: boolean) => void): () => void;
   subscribe(conversationId: string, definitionId: string, refresh: () => void): () => void;
   watchWorkspace(workspaceId: string, refresh: () => void): () => void;
 }
@@ -130,6 +130,10 @@ async function resolvedModelConfig(agentId: string, definitionId: string): Promi
   return globalConfig.default
     ? globalConfig.default
     : undefined;
+}
+
+function logError(message: string, error: unknown) {
+  void serviceWindow()?.native?.log('error', message, { error }).catch(() => undefined);
 }
 
 export function createDesktopWikiAgentHostAdapter(): WikiAgentHostAdapter {
@@ -238,11 +242,7 @@ export function createDesktopWikiAgentHostAdapter(): WikiAgentHostAdapter {
       await requireDeepLink(service).openDeepLink(buildSettingsDeepLink(isTestMode === true ? 'tidgi-test' : 'tidgi', target));
     },
 
-    logError(message, error) {
-      const native = serviceWindow()?.native;
-      if (!native) return;
-      void native.log('error', message, { error }).catch(() => undefined);
-    },
+    logError,
   };
 }
 
@@ -374,8 +374,20 @@ function desktopComposer(): WikiComposerHost {
       });
       signal.throwIfAborted();
     },
-    async getSelectorStyle() {
-      return serviceWindow()?.preference?.get('agentSelectorStyle');
+    watchSelectorStyle(onChange) {
+      const reportError = (error: unknown) => { logError('Failed to read the model selector style', error); };
+      const preferences = getWikiAgentObservables()?.preference?.preference$;
+      if (preferences) {
+        const subscription = preferences.subscribe(value => {
+          if (value) onChange(value.agentSelectorStyle === 'rings');
+        }, reportError);
+        return () => { subscription.unsubscribe(); };
+      }
+      let mounted = true;
+      void serviceWindow()?.preference?.get('agentSelectorStyle').then(style => {
+        if (mounted) onChange(style === 'rings');
+      }, reportError);
+      return () => { mounted = false; };
     },
     watchWorkspace(workspaceId, refresh) {
       const incoming = getWikiAgentObservables()?.wiki?.getWikiChangeObserver$(workspaceId).subscribe(changes => {

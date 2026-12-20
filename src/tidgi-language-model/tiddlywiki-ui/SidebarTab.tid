@@ -1,5 +1,5 @@
 title: $:/plugins/linonetwo/tidgi-language-model/SidebarTab
-caption: {{$:/core/images/chat-bubble}} MemeLoop
+caption: {{$:/core/images/add-comment}} MemeLoop
 tags: $:/tags/SideBar
 list-after: $:/core/ui/SideBar/Recent
 type: text/vnd.tiddlywiki

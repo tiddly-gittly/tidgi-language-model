@@ -9,7 +9,7 @@ export async function waitForWikiRun(
   signal: AbortSignal,
   remote: boolean,
   read: () => Promise<MemeLoopRunStatus | undefined>,
-  onState: (state: MemeLoopRunStatus['state']) => void,
+  onState?: (state: MemeLoopRunStatus['state']) => void,
 ) {
   signal.throwIfAborted();
   const stream = remote ? undefined : getWikiAgentObservables()?.agentInstance?.subscribeToAgentRunStatus?.(handle.conversationId, handle.runId);
@@ -32,7 +32,7 @@ export async function waitForWikiRun(
       terminal.reject(new Error('durable_agent_run_identity_mismatch'));
       return;
     }
-    onState(status.state);
+    onState?.(status.state);
     if (status.state === 'completed' || status.state === 'failed' || status.state === 'cancelled') terminal.resolve(status);
     else if (!stream) timer = setTimeout(refresh, remoteStatusIntervalMs);
   }

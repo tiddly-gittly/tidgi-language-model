@@ -36,7 +36,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderChat(branchHost?: object) {
+async function renderChat(branchHost?: object, subscribeToAgentRunStatus?: () => unknown) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('$tw', { wiki: { getTiddlerText: () => 'Wiki' } });
   const updates = new Map<string, (value: unknown) => void>();
@@ -48,6 +48,7 @@ async function renderChat(branchHost?: object) {
     },
   }));
   window.observables = { agentInstance: {
+    subscribeToAgentRunStatus,
     subscribeToAgentUpdates: observe,
     subscribeToConversationUpdates: () => ({ subscribe: () => ({ unsubscribe: () => { release('messages'); } }) }),
   } } as unknown as typeof window.observables;
@@ -105,6 +106,33 @@ async function renderChat(branchHost?: object) {
 }
 
 describe('Wiki chat with the shared session and adapter', () => {
+  it('reattaches to the running turn and stops only that turn before following the queue', async () => {
+    const first = { conversationId: 'chat', requestId: 'r1', turnId: 't1', runId: 'first', state: 'running' };
+    const next = { ...first, requestId: 'r2', turnId: 't2', runId: 'next', state: 'queued' };
+    const getActiveAgentRun = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(next).mockResolvedValue(undefined);
+    const cancelAgentRun = vi.fn().mockResolvedValue(true);
+    const unsubscribe = vi.fn();
+    let receive!: (status: typeof first) => void;
+    const observe = vi.fn(() => ({
+      subscribe(listener: typeof receive) {
+        receive = listener;
+        return { unsubscribe };
+      },
+    }));
+    const { service } = await renderChat({ getActiveAgentRun, cancelAgentRun }, observe);
+    expect(shell.adapter.isRunning).toBe(true);
+    expect(observe).toHaveBeenCalledWith('chat', 'first');
+    await act(async () => { await shell.adapter.cancel(); });
+    expect(cancelAgentRun).toHaveBeenCalledExactlyOnceWith('first');
+    await act(async () => { receive({ ...first, state: 'cancelled' }); });
+    expect(observe).toHaveBeenLastCalledWith('chat', 'next');
+    expect(shell.adapter.isRunning).toBe(true);
+    await act(async () => { receive({ ...next, state: 'completed' }); });
+    expect(shell.adapter.isRunning).toBe(false);
+    expect(service.executeAgentRunForRenderer).not.toHaveBeenCalled();
+    expect(unsubscribe).toHaveBeenCalledTimes(2);
+  });
+
   it('blocks new execution without simulating a running turn or discarding branch editing', async () => {
     composerState.executionBlocked = true;
     const { service } = await renderChat();

@@ -56,7 +56,7 @@ export function WikiComposerControls({ pickers, rings, disabled, labels, error }
       testId={picker.id}
       icon={icons[picker.id] ?? <DevicesOutlined />}
       label={picker.label}
-      labels={{ noOptions: labels.noOptions, loading: labels.loadingOptions }}
+      labels={{ ...labels.selector, noOptions: labels.noOptions, loading: labels.loadingOptions }}
       options={picker.options}
       value={picker.selected ?? null}
       disabled={disabled}
@@ -81,7 +81,7 @@ export function WikiComposerControls({ pickers, rings, disabled, labels, error }
       onScrollCapture={showLabelStart}
       sx={{ display: 'flex', flexWrap: 'wrap', minWidth: 0, flex: 1, gap: 0.5 }}
     >
-      {rings ? <SelectorRings labels={{ selectorRings: labels.agentControls }} disabled={disabled}>{controls}</SelectorRings> : controls}
+      {rings ? <SelectorRings labels={{ selectorRings: labels.agentControls, close: labels.selector.close }} disabled={disabled}>{controls}</SelectorRings> : controls}
       {error && <span role='alert' className='memeloop-tw-chat__control-error'>{error}</span>}
     </Box>
   );

@@ -74,7 +74,14 @@ export function createWikiAgentInstanceClient(): AgentInstanceClient {
       const candidates = [...activeRuns].filter(run => run.conversationId === agentId);
       const active = candidates.find(run => run.state === 'running') ?? candidates.find(run => run.state !== 'preparing') ?? candidates.at(0);
       if (active) await active.cancel();
-      else await requireAgentInstance().cancelAgent(agentId);
+      else {
+        const instance = requireAgentInstance();
+        if (instance.getActiveAgentRun) {
+          const current = await instance.getActiveAgentRun(agentId);
+          options?.signal?.throwIfAborted();
+          if (current?.conversationId === agentId) await instance.cancelAgentRun(current.runId);
+        } else await instance.cancelAgent(agentId);
+      }
       options?.signal?.throwIfAborted();
     },
     async deleteAgent(agentId, options) {
@@ -284,6 +291,17 @@ interface ActiveRun {
 // Instance and conversation clients are created separately, and a sidebar and
 // full view may control the same conversation. Prefer its running turn to a queue.
 const activeRuns = new Set<ActiveRun>();
+const runListeners = new Set<() => void>();
+
+export function subscribeToWikiRuns(listener: () => void) {
+  runListeners.add(listener);
+  return () => { runListeners.delete(listener); };
+}
+
+export function hasWikiRun(conversationId: string) {
+  return [...activeRuns].some(run => run.conversationId === conversationId);
+}
+
 type Remote = Awaited<ReturnType<typeof executionDevice>>;
 
 export interface WikiBranchSubmission {
@@ -361,7 +379,10 @@ async function withExecution<T>(
     },
   };
   const executionSignal = AbortSignal.any([signal, stop.signal]);
-  if (pinModel) activeRuns.add(run);
+  if (pinModel) {
+    activeRuns.add(run);
+    for (const listener of runListeners) listener();
+  }
   try {
     const result = await execute({
       signal: executionSignal, instance, definitionId: agent.agentDefId, remote, modelConfig,
@@ -374,9 +395,9 @@ async function withExecution<T>(
         let cancellation: Promise<unknown> | undefined;
         run.state = handle.state;
         run.cancel = () => cancellation ??= remote ? remote.client.cancel({ runId }) : instance.cancelAgentRun(runId);
-        // Stop may be requested while an uninterruptible admission IPC is in
-        // flight. It is distinct from simply detaching a Wiki branch view.
-        if (onTerminal && stop.signal.aborted) await run.cancel();
+        // Only the Stop command cancels a durable run. The view can disappear
+        // while admission is in flight or while the host is executing it.
+        if (stop.signal.aborted) await run.cancel();
         await waitForRun(run, handle, executionSignal, !!remote, async () =>
           remote ? (await remote.client.getRunStatus({ runId }, { signal: executionSignal })).status ?? undefined : instance.getAgentRunStatus(runId), onTerminal);
       },
@@ -384,7 +405,7 @@ async function withExecution<T>(
     signal.throwIfAborted();
     return result;
   } finally {
-    activeRuns.delete(run);
+    if (activeRuns.delete(run)) for (const listener of runListeners) listener();
     // A terminal failure or cancellation may also have appended events.
     if (remote && pinnedPeer === undefined && !signal.aborted) {
       await remote.sync(signal).catch((error: unknown) => {
@@ -402,23 +423,12 @@ async function waitForRun(
   load: () => Promise<MemeLoopRunStatus | undefined>,
   onTerminal?: () => Promise<void>,
 ) {
-  const cancel = () => {
-    // A Wiki branch survives its view; explicit Stop still uses activeRuns.
-    if (onTerminal) return;
-    void run.cancel().catch(() => undefined);
-  };
-  signal.addEventListener('abort', cancel, { once: true });
-  if (signal.aborted) cancel();
-  try {
-    const status = await waitForWikiRun(handle, signal, remote, load, state => { run.state = state; });
-    signal.throwIfAborted();
-    await onTerminal?.();
-    if (status.state === 'failed') {
-      if (status.error) throw new AgentRunFailure(status.error);
-      throw new Error('agent_run_failed');
-    }
-    if (status.state === 'cancelled') throw new Error('agent_run_cancelled');
-  } finally {
-    signal.removeEventListener('abort', cancel);
+  const status = await waitForWikiRun(handle, signal, remote, load, state => { run.state = state; });
+  signal.throwIfAborted();
+  await onTerminal?.();
+  if (status.state === 'failed') {
+    if (status.error) throw new AgentRunFailure(status.error);
+    throw new Error('agent_run_failed');
   }
+  if (status.state === 'cancelled') throw new Error('agent_run_cancelled');
 }

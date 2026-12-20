@@ -122,6 +122,7 @@ export interface WikiAgentDesktopHost {
     prepareAgentDeviceRpcRunTurnForRenderer(request: RemoteAgentExecuteRequest): Promise<WikiAgentHostResult<AgentDeviceRpcRunTurnRequest>>;
     executeAgentRunForRenderer(request: AgentDeviceRpcRunTurnRequest): Promise<WikiAgentHostResult<MemeLoopRunHandle>>;
     continueAgentConversation(conversationId: string, requestId: string): Promise<MemeLoopRunHandle>;
+    getActiveAgentRun?(conversationId: string): Promise<MemeLoopRunHandle | undefined>;
     getAgentRunStatus(runId: string): Promise<MemeLoopRunStatus | undefined>;
     cancelAgentRun(runId: string): Promise<boolean>;
     beginAgentAttachmentUpload(input: {
@@ -166,6 +167,7 @@ interface WikiAgentObservable<T> {
 }
 
 export interface WikiAgentDesktopObservables {
+  preference?: { preference$: WikiAgentObservable<{ agentSelectorStyle: 'dropdowns' | 'rings' } | undefined> };
   wiki?: { getWikiChangeObserver$(workspaceId: string): WikiAgentObservable<Record<string, { composerChanged?: boolean }>> };
   agentDefinition?: { workflowChanged$: WikiAgentObservable<string> };
   deviceNetwork?: { devices$: WikiAgentObservable<readonly Device[]> };

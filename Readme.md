@@ -26,6 +26,31 @@ first conversation in the current tiddler's `memeloop-relatedChats` list, then
 falls back to an active conversation or creates one. Set `tiddler="Field Notes"`
 to read that list from another tiddler.
 
+The **MemeLoop** tab uses TiddlyWiki's `$:/tags/SideBar` and sits after
+**Recent**. In TidGi's **AI Agent** settings, change **Model selector style** to
+**Wheel picker** to combine the selectors into one button below the message. Open it
+to scroll a wheel or search the field above it. Both Wiki views follow this
+preference immediately, including while you are typing.
+
+### Where does “This device” run?
+
+In TidGi Desktop, **This device** means the MemeLoop runtime in the Electron
+main process. The Wiki sends a request and displays updates. Once Desktop has
+accepted the request, you can switch sidebar tabs and return to the same chat.
+**Stop** targets the current run and leaves queued follow-ups in place.
+
+| Work | Where it runs |
+| --- | --- |
+| Workflow loop, model requests and conversation storage | TidGi Desktop main process |
+| Tool scripts and client MJS tools | A worker launched by Desktop |
+| Wiki modules and Wiki-side actions | The workspace's Wiki worker |
+| Page actions, such as opening a tiddler | The workspace's Wiki view |
+
+Desktop keeps background Wiki views active. Putting the whole workspace to
+sleep closes its Wiki worker and view. Keep the workspace awake for tasks that
+need either of them. For a paired execution device, that device runs the agent
+loop; a tool may still depend on its originating Wiki.
+
 Drag one or more tiddlers into the composer to attach the whole selection to the
 next message. Browser files are streamed in bounded chunks to the Desktop
 attachment store before a run is prepared.

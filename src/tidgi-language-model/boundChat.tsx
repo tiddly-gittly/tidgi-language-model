@@ -30,6 +30,7 @@ import { useWikiBranchRecovery, useWikiEditing } from './wikiEditing';
 import { interactionLabels } from './wikiInteractionLabels';
 import { useWikiFocus, type useWikiNavigation } from './wikiNavigation';
 import { useWikiParticipants } from './wikiParticipants';
+import { useWikiRun } from './useWikiRun';
 
 function rejectUnavailableWorkflow(): Promise<never> {
   return Promise.reject(new Error('wiki_workflow_unavailable'));
@@ -114,7 +115,8 @@ export function BoundMemeLoopWikiChat({
   }), [conversationId, hostAdapter, timelineController]);
   const baseAdapter = useAgentSessionChatAdapter(adapterOptions);
   const branch = useWikiBranchRecovery(conversationId, open, report);
-  const isRunning = baseAdapter.isRunning || branch.state === 'running';
+  const run = useWikiRun(conversationId, report);
+  const isRunning = run.running || baseAdapter.isRunning || branch.state === 'running';
   const disabled = isRunning || branch.state === 'checking';
   const editing = useWikiEditing(conversationId, snapshot, baseAdapter.timeline, open, report);
   const composer = useWikiComposer({
@@ -132,6 +134,7 @@ export function BoundMemeLoopWikiChat({
     ...baseAdapter,
     ...presentation,
     isRunning,
+    cancel: run.cancel ?? baseAdapter.cancel,
     canContinue: !disabled && !executionBlocked && baseAdapter.canContinue,
     ...(executionBlocked && {
       sendMessage: rejectUnavailableWorkflow,
@@ -146,7 +149,7 @@ export function BoundMemeLoopWikiChat({
     resolveAskQuestion: (questionId, answer) => resolveAskQuestion(conversationId, questionId, answer),
     residentContentByteLimit: DEFAULT_RESIDENT_CONTENT_BYTE_LIMIT,
     residentMessageLimit: DEFAULT_RESIDENT_MESSAGE_LIMIT,
-  }), [baseAdapter, conversationId, composer.sendModes, composer.defaultSendMode, presentation, editing, messageFocusRequest, snapshot.agent?.status.progress, interactions, isRunning, disabled, executionBlocked]);
+  }), [baseAdapter, conversationId, composer.sendModes, composer.defaultSendMode, presentation, editing, messageFocusRequest, snapshot.agent?.status.progress, interactions, isRunning, run.cancel, disabled, executionBlocked]);
   const selectAttachments = useCallback((batch: WebSelectedAttachmentBatch) => {
     setAttachments(current => nextAttachmentSelection(current, batch));
   }, []);

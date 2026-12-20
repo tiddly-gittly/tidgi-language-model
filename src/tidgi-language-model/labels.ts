@@ -7,6 +7,7 @@ export interface WikiAgentLabels {
   conversationOpenFailed: string;
   agent: string;
   agentControls: string;
+  selector: { open: string; close: string; clear: string };
   selectAgent: string;
   selectModel: string;
   noOptions: string;
@@ -81,6 +82,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: 'The conversation could not be opened.',
     agent: 'Agent',
     agentControls: 'Agent controls',
+    selector: { open: 'Open', close: 'Close', clear: 'Clear' },
     selectAgent: 'Agent',
     selectModel: 'Model',
     noOptions: 'No options available',
@@ -151,6 +153,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: 'Impossible d’ouvrir la conversation.',
     agent: 'Agent',
     agentControls: 'Commandes de l’agent',
+    selector: { open: 'Ouvrir', close: 'Fermer', clear: 'Effacer' },
     selectAgent: 'Agent',
     selectModel: 'Modèle',
     noOptions: 'Aucune option disponible',
@@ -221,6 +224,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: '会話を開けませんでした。',
     agent: 'エージェント',
     agentControls: 'エージェント操作',
+    selector: { open: '開く', close: '閉じる', clear: 'クリア' },
     selectAgent: 'エージェント',
     selectModel: 'モデル',
     noOptions: '選択肢がありません',
@@ -291,6 +295,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: 'Не удалось открыть беседу.',
     agent: 'Агент',
     agentControls: 'Управление агентом',
+    selector: { open: 'Открыть', close: 'Закрыть', clear: 'Очистить' },
     selectAgent: 'Агент',
     selectModel: 'Модель',
     noOptions: 'Нет доступных вариантов',
@@ -361,6 +366,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: '无法打开此会话。',
     agent: '智能体',
     agentControls: '智能体控制',
+    selector: { open: '展开', close: '关闭', clear: '清除' },
     selectAgent: '智能体',
     selectModel: '模型',
     noOptions: '没有可用选项',
@@ -431,6 +437,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: '無法開啟此對話。',
     agent: '智慧體',
     agentControls: '智慧體控制',
+    selector: { open: '展開', close: '關閉', clear: '清除' },
     selectAgent: '智慧體',
     selectModel: '模型',
     noOptions: '沒有可用選項',
