@@ -1,0 +1,10 @@
+title: $:/plugins/linonetwo/tidgi-language-model/ComposerFirst
+type: text/vnd.tiddlywiki
+caption: Composer above the conversation
+description: Set layout="$:/plugins/linonetwo/tidgi-language-model/ComposerFirst" on the chat widget, or put this title in $:/config/AI/UI/Layout. Copy and edit this template to customize it. Include each region exactly once.
+
+<$memeloop.header/>
+
+<$memeloop.composer/>
+
+<$memeloop.messages/>

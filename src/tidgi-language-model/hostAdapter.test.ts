@@ -83,6 +83,33 @@ describe('Desktop Wiki agent host adapter', () => {
     vi.restoreAllMocks();
   });
 
+  it('refreshes selectors only for composer changes in the bound workspace and releases the listener', () => {
+    let publish!: (changes: Record<string, { composerChanged?: boolean }>) => void;
+    const unsubscribe = vi.fn();
+    const listen = vi.fn(() => ({
+      subscribe(listener: typeof publish) {
+        publish = listener;
+        return { unsubscribe };
+      },
+    }));
+    const previous = Object.getOwnPropertyDescriptor(window.observables, 'wiki');
+    Object.defineProperty(window.observables, 'wiki', { value: { getWikiChangeObserver$: listen }, configurable: true });
+    try {
+      const refresh = vi.fn();
+      const release = createDesktopWikiAgentHostAdapter().composer!.watchWorkspace('notes', refresh);
+      expect(listen).toHaveBeenCalledWith('notes');
+      publish({ 'Draft of Note': {} });
+      expect(refresh).not.toHaveBeenCalled();
+      publish({ Workflow: { composerChanged: true }, Provider: { composerChanged: true } });
+      expect(refresh).toHaveBeenCalledOnce();
+      release();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    } finally {
+      if (previous) Object.defineProperty(window.observables, 'wiki', previous);
+      else Reflect.deleteProperty(window.observables, 'wiki');
+    }
+  });
+
   it('fails closed before any missing host method is invoked', async () => {
     setService('agentDefinition', undefined);
     setService('agentInstance', undefined);

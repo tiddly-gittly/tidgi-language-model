@@ -1,0 +1,15 @@
+title: $:/plugins/linonetwo/board/Result
+type: text/vnd.tiddlywiki
+
+<section class="tc-message-box" aria-label="Picnic board / 野餐看板">
+<strong>Picnic board / 野餐看板</strong> · [[Open live board / 打开当前看板|$:/plugins/linonetwo/board/readme]]
+<ul>
+<$list filter="[<toolResult>jsonindexes[cards]]" variable="index">
+<li>
+<strong><$text text={{{ [<toolResult>jsonget[cards],<index>,[caption]] }}}/></strong>
+ · <$text text={{{ [<toolResult>jsonget[cards],<index>,[assignee]] }}}/>
+ · <code><$text text={{{ [<toolResult>jsonget[cards],<index>,[status]] }}}/></code>
+</li>
+</$list>
+</ul>
+</section>

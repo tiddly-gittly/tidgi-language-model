@@ -1,0 +1,8 @@
+title: $:/plugins/linonetwo/board/Tools/List
+tags: $:/tags/AI/Tool
+name: board_list
+kind: module
+location: wiki
+description: Read the three picnic cards from this Wiki. Returns {cards:[{id,caption,assignee,status}]}.
+parameters: {"type":"object","properties":{},"additionalProperties":false}
+module: $:/plugins/linonetwo/board/list.js

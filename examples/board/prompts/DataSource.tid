@@ -1,0 +1,6 @@
+title: $:/plugins/linonetwo/board/DataSource
+tags: $:/tags/AI/Prompt/DataSource
+plugin: $:/plugins/linonetwo/board
+filter: [all[tiddlers+shadows]prefix[$:/plugins/linonetwo/board/Card/]tag[$:/plugins/linonetwo/board/Card]sort[title]]
+
+Use board_list({}) for the current cards. Each card has id, caption, assignee and status. The three IDs are map, signs and water. Status is todo, doing or done. The filter includes plugin shadows and local overrides.

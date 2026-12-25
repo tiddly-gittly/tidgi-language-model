@@ -7,6 +7,7 @@ export interface WikiAgentLabels {
   conversationOpenFailed: string;
   agent: string;
   agentControls: string;
+  selector: { open: string; close: string; clear: string };
   selectAgent: string;
   selectModel: string;
   noOptions: string;
@@ -32,8 +33,11 @@ export interface WikiAgentLabels {
   removeTiddler: (workspaceName: string, tiddlerTitle: string) => string;
   timelineNavigation: string;
   compacted: (count: number) => string;
-  loadEarlier: string;
-  loadLater: string;
+  backToLatest: string;
+  continueConversation: string;
+  actions: string;
+  search: string;
+  editTitle: string;
   seek: string;
   close: string;
   newMessages: (count: number) => string;
@@ -78,6 +82,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: 'The conversation could not be opened.',
     agent: 'Agent',
     agentControls: 'Agent controls',
+    selector: { open: 'Open', close: 'Close', clear: 'Clear' },
     selectAgent: 'Agent',
     selectModel: 'Model',
     noOptions: 'No options available',
@@ -103,8 +108,11 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     removeTiddler: (wiki, title) => `Remove ${wiki}: ${title}`,
     timelineNavigation: 'Conversation timeline',
     compacted: count => `${count} messages compacted`,
-    loadEarlier: 'Load earlier messages',
-    loadLater: 'Load later messages',
+    backToLatest: 'Jump to latest',
+    continueConversation: 'Continue generating',
+    actions: 'Actions and attachments',
+    search: 'Search actions and notes',
+    editTitle: 'Edit title',
     seek: 'Seek in conversation',
     close: 'Close timeline',
     newMessages: count => `${count} new messages — jump to latest`,
@@ -145,6 +153,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: 'Impossible d’ouvrir la conversation.',
     agent: 'Agent',
     agentControls: 'Commandes de l’agent',
+    selector: { open: 'Ouvrir', close: 'Fermer', clear: 'Effacer' },
     selectAgent: 'Agent',
     selectModel: 'Modèle',
     noOptions: 'Aucune option disponible',
@@ -170,8 +179,11 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     removeTiddler: (wiki, title) => `Retirer ${wiki} : ${title}`,
     timelineNavigation: 'Chronologie de la conversation',
     compacted: count => `${count} messages compactés`,
-    loadEarlier: 'Charger les messages précédents',
-    loadLater: 'Charger les messages suivants',
+    backToLatest: 'Aller au dernier message',
+    continueConversation: 'Continuer la génération',
+    actions: 'Actions et pièces jointes',
+    search: 'Rechercher des actions et des notes',
+    editTitle: 'Modifier le titre',
     seek: 'Parcourir la conversation',
     close: 'Fermer la chronologie',
     newMessages: count => `${count} nouveaux messages — aller aux plus récents`,
@@ -212,6 +224,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: '会話を開けませんでした。',
     agent: 'エージェント',
     agentControls: 'エージェント操作',
+    selector: { open: '開く', close: '閉じる', clear: 'クリア' },
     selectAgent: 'エージェント',
     selectModel: 'モデル',
     noOptions: '選択肢がありません',
@@ -237,8 +250,11 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     removeTiddler: (wiki, title) => `${wiki}: ${title} を削除`,
     timelineNavigation: '会話タイムライン',
     compacted: count => `${count} 件のメッセージを圧縮済み`,
-    loadEarlier: '以前のメッセージを読み込む',
-    loadLater: '以降のメッセージを読み込む',
+    backToLatest: '最新へ移動',
+    continueConversation: '生成を続ける',
+    actions: '操作と添付ファイル',
+    search: '操作とノートを検索',
+    editTitle: 'タイトルを編集',
     seek: '会話内を移動',
     close: 'タイムラインを閉じる',
     newMessages: count => `新着メッセージ ${count} 件 — 最新へ移動`,
@@ -279,6 +295,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: 'Не удалось открыть беседу.',
     agent: 'Агент',
     agentControls: 'Управление агентом',
+    selector: { open: 'Открыть', close: 'Закрыть', clear: 'Очистить' },
     selectAgent: 'Агент',
     selectModel: 'Модель',
     noOptions: 'Нет доступных вариантов',
@@ -304,8 +321,11 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     removeTiddler: (wiki, title) => `Удалить ${wiki}: ${title}`,
     timelineNavigation: 'Хронология диалога',
     compacted: count => `Сжато сообщений: ${count}`,
-    loadEarlier: 'Загрузить ранние сообщения',
-    loadLater: 'Загрузить поздние сообщения',
+    backToLatest: 'К последнему сообщению',
+    continueConversation: 'Продолжить генерацию',
+    actions: 'Действия и вложения',
+    search: 'Поиск действий и заметок',
+    editTitle: 'Изменить название',
     seek: 'Перейти в диалоге',
     close: 'Закрыть хронологию',
     newMessages: count => `Новых сообщений: ${count} — перейти к последним`,
@@ -346,6 +366,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: '无法打开此会话。',
     agent: '智能体',
     agentControls: '智能体控制',
+    selector: { open: '展开', close: '关闭', clear: '清除' },
     selectAgent: '智能体',
     selectModel: '模型',
     noOptions: '没有可用选项',
@@ -371,8 +392,11 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     removeTiddler: (wiki, title) => `移除 ${wiki}：${title}`,
     timelineNavigation: '对话时间轴',
     compacted: count => `已压缩 ${count} 条消息`,
-    loadEarlier: '加载更早内容',
-    loadLater: '加载更新内容',
+    backToLatest: '回到最新消息',
+    continueConversation: '继续生成',
+    actions: '操作与附件',
+    search: '搜索操作和条目',
+    editTitle: '编辑标题',
     seek: '在对话中定位',
     close: '关闭时间轴',
     newMessages: count => `${count} 条新消息 — 跳到最新`,
@@ -413,6 +437,7 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     conversationOpenFailed: '無法開啟此對話。',
     agent: '智慧體',
     agentControls: '智慧體控制',
+    selector: { open: '展開', close: '關閉', clear: '清除' },
     selectAgent: '智慧體',
     selectModel: '模型',
     noOptions: '沒有可用選項',
@@ -438,8 +463,11 @@ const labelsByLocale: Record<SupportedLocale, WikiAgentLabels> = {
     removeTiddler: (wiki, title) => `移除 ${wiki}：${title}`,
     timelineNavigation: '對話時間軸',
     compacted: count => `已壓縮 ${count} 則訊息`,
-    loadEarlier: '載入較早內容',
-    loadLater: '載入較新內容',
+    backToLatest: '回到最新訊息',
+    continueConversation: '繼續生成',
+    actions: '操作與附件',
+    search: '搜尋操作與條目',
+    editTitle: '編輯標題',
     seek: '在對話中定位',
     close: '關閉時間軸',
     newMessages: count => `${count} 則新訊息 — 跳到最新`,

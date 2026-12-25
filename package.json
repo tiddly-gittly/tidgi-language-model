@@ -69,7 +69,7 @@
     "@assistant-ui/react": "0.15.16",
     "@emotion/react": "11.14.0",
     "@emotion/styled": "11.14.1",
-    "@memeloop/react-ui": "^0.2.4",
+    "@memeloop/react-ui": "0.2.24",
     "@mui/icons-material": "^9.2.0",
     "@mui/material": "^9.2.0",
     "@rjsf/core": "6.7.0",
@@ -78,11 +78,11 @@
     "@rjsf/validator-ajv8": "6.7.0",
     "i18next": "26.3.6",
     "material-ui-cron": "2.0.1",
-    "memeloop": "^0.3.4",
+    "memeloop": "0.3.30",
     "npm-check-updates": "^20.0.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "tiddlywiki": "^5.3.8",
+    "tiddlywiki": "5.4.1",
     "tiddlywiki-plugin-dev": "^0.5.7",
     "tw-react": "0.6.4"
   }

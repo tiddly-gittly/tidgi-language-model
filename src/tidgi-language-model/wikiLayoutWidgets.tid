@@ -1,0 +1,6 @@
+title: $:/plugins/linonetwo/tidgi-language-model/LayoutWidgets
+type: text/vnd.tiddlywiki
+
+\widget $memeloop.header() <div data-memeloop-region="header"/>
+\widget $memeloop.messages() <div data-memeloop-region="messages"/>
+\widget $memeloop.composer() <div data-memeloop-region="composer"/>

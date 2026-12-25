@@ -19,7 +19,6 @@ describe('TidGi Language Model MemeLoop integration contract', () => {
     expect(read('tiddlywiki-ui/SidebarTab.tid')).toContain('<$memeloopAgentChat mode="sidebar" />');
     const widget = read('components.tsx');
     const boundChat = read('boundChat.tsx');
-    const selectors = read('selectors.tsx');
     expect(widget).toContain('AgentSessionProvider');
     expect(widget).toContain('ConversationTimelineWindowController');
     expect(widget).toContain('DEFAULT_RESIDENT_MESSAGE_LIMIT');
@@ -28,8 +27,6 @@ describe('TidGi Language Model MemeLoop integration contract', () => {
     expect(widget).not.toContain('AgentChatShell');
     expect(boundChat).toContain('AgentChatShell');
     expect(boundChat).toContain('useAgentSessionChatAdapter');
-    expect(boundChat).toContain('WikiAgentSelectors');
-    expect(selectors).toContain('projectModelOptions');
   });
 
   it('does not regress to the former unbounded plugin-owned pager', () => {
@@ -52,8 +49,9 @@ describe('TidGi Language Model MemeLoop integration contract', () => {
     expect(styles).toContain('container-type: inline-size');
     expect(styles).toContain('@container memeloop-chat');
     expect(styles).toMatch(/\.memeloop-tw-chat--sidebar\s*{[^}]*max-width:\s*30rem/s);
-    expect(styles).toContain('@media (pointer: coarse)');
-    expect(styles).toContain('[dir="rtl"]');
+    expect(styles).toMatch(/@media[^{]*\(pointer: coarse\)[^{]*\{.*?\.MuiIconButton-root\s*\{[^}]*min-height:\s*44px/s);
+    expect(styles).toMatch(/\.memeloop-tw-chat\s*{[^}]*flex-direction:\s*column/s);
+    expect(read('components.tsx')).toContain('dir={direction}');
     expect(read('boundChat.tsx')).toContain('onAttachmentsSelect={selectAttachments}');
     expect(read('boundChat.tsx')).toContain('resolveDroppedWikiTiddlers={drop => resolveTiddlyWikiDrop');
     expect(read('dropPayload.ts')).toContain('rejects the whole');

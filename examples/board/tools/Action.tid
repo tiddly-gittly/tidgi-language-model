@@ -1,0 +1,4 @@
+title: $:/plugins/linonetwo/board/SetStatus
+type: text/vnd.tiddlywiki
+
+<$action-setfield $tiddler={{{ [<arg-id>addprefix[$:/plugins/linonetwo/board/Card/]] }}} status=<<arg-status>>/>

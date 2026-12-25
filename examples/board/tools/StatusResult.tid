@@ -1,0 +1,5 @@
+title: $:/plugins/linonetwo/board/StatusResult
+type: text/vnd.tiddlywiki
+
+\whitespace trim
+<$text text=<<arg-id>>/>: <$text text={{{ [<arg-id>addprefix[$:/plugins/linonetwo/board/Card/]get[status]] }}}/>

@@ -23,7 +23,35 @@ describe('related conversation host navigation', () => {
     });
     element.remove();
     window.service = {};
+    window.observables = {};
+    vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('keeps the default label separate from the selection and refreshes renamed chats without a session', async () => {
+    vi.useFakeTimers();
+    const unsubscribe = vi.fn();
+    let notify: () => void;
+    window.observables = {
+      agentInstance: { subscribeToConversationListUpdates: () => ({ subscribe: (fn: () => void) => { notify = fn; return { unsubscribe }; } }) },
+    } as unknown as typeof window.observables;
+    const getConversationTitle = vi.fn(async (id: string) => id);
+    const adapter = { ...createDesktopWikiAgentHostAdapter(), getConversationTitle };
+    await act(async () => {
+      root.render(<RelatedChats conversationIds={['a', 'b']} currentId='b' hostAdapter={adapter} labels={getWikiAgentLabels('en')} />);
+    });
+    expect(element.querySelector('a')?.textContent).toContain('Default');
+    expect(element.querySelector('[aria-current]')?.textContent).toBe('b');
+    getConversationTitle.mockImplementation(async id => `Updated ${id}`);
+    await act(async () => {
+      notify();
+      notify();
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(getConversationTitle).toHaveBeenCalledTimes(4);
+    expect(element.querySelector('[aria-current]')?.textContent).toBe('Updated b');
+    act(() => { root.render(null); });
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
   it('shows every link with the first default, without opening anything on render', async () => {

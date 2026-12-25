@@ -1,0 +1,22 @@
+title: $:/plugins/linonetwo/tidgi-language-model/LayoutStyles
+type: text/css
+tags: $:/tags/Stylesheet
+
+.memeloop-layout, .memeloop-layout > div, .memeloop-layout [data-memeloop-region="messages"], .memeloop-layout-messages {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* Flatten TW's transclusion div and paragraphs, not author-supplied wrappers. */
+.memeloop-layout-template > div,
+.memeloop-layout p:has(> [data-memeloop-region]) {
+  display: contents;
+}
+
+.memeloop-layout [data-memeloop-region="header"], .memeloop-layout [data-memeloop-region="composer"] {
+  flex: none;
+  min-width: 0;
+}

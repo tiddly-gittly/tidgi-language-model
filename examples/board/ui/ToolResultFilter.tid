@@ -1,0 +1,5 @@
+title: $:/plugins/linonetwo/board/ToolResultFilter
+tags: $:/tags/AI/UI/ToolResultFilter
+tool: board_list
+
+[<toolResult>jsontype[cards]match[array]then[$:/plugins/linonetwo/board/Result]]

@@ -1,0 +1,8 @@
+title: $:/plugins/linonetwo/board/Tools/Summary.mjs
+type: application/javascript
+tags: $:/tags/AI/Tool
+name: board_summary
+kind: mjs
+location: client
+description: Count picnic cards by status. Supply the cards array returned by board_list; omit it only if board_list is available to the script.
+parameters: {"type":"object","properties":{"cards":{"type":"array","maxItems":3,"items":{"type":"object","properties":{"id":{"type":"string","enum":["map","signs","water"]},"caption":{"type":"string"},"assignee":{"type":"string"},"status":{"type":"string","enum":["todo","doing","done"]}},"required":["id","status"],"additionalProperties":false}}},"additionalProperties":false}

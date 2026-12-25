@@ -12,17 +12,31 @@ type: text/css
 .memeloop-tw-host {
   color-scheme: light;
   display: flex;
+  flex-direction: column;
 }
 
 .memeloop-tw-host[data-color-scheme="dark"] {
   color-scheme: dark;
 }
 
+/* A Wiki template lays out its own blocks inside the chat's pre-wrapped text. */
+.memeloop-tw-slot {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 .memeloop-tw-chat {
   container-name: memeloop-chat;
   container-type: inline-size;
   display: flex;
+  flex-direction: column;
   overflow: hidden;
+}
+
+.memeloop-tw-chat > .MuiAlert-root {
+  flex: none;
+  overflow-wrap: anywhere;
 }
 
 .memeloop-tw-chat--loading {
@@ -30,49 +44,6 @@ type: text/css
   justify-content: center;
 }
 
-.memeloop-tw-chat__selectors {
-  align-items: center;
-  display: flex;
-  flex: 1 1 auto;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.memeloop-tw-chat__selector {
-  align-items: center;
-  display: flex;
-  flex: 1 1 8rem;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.memeloop-tw-chat__selector > span {
-  font-size: 0.75rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.memeloop-tw-chat__selector select {
-  background: transparent;
-  border: 1px solid currentColor;
-  border-radius: 0.35rem;
-  color: inherit;
-  flex: 1 1 auto;
-  font: inherit;
-  min-height: 2rem;
-  min-width: 3rem;
-  max-width: 14rem;
-  padding-block: 0.2rem;
-  padding-inline: 0.35rem 1.4rem;
-}
-
-.memeloop-tw-chat__selector select:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
-.memeloop-tw-chat__control-status,
 .memeloop-tw-chat__control-error,
 .memeloop-tw-chat__status {
   font-size: 0.75rem;
@@ -80,6 +51,198 @@ type: text/css
 
 .memeloop-tw-chat__control-error {
   color: #b3261e;
+}
+
+/* Shared AgentChatHeader: navigation ends with the history button, then
+   the title/edit box and optional Wiki slots. Match neither translated labels
+   nor generated MUI classes, and leave fine-pointer desktop sidebars dense.
+   Keep selectors flat: the plugin's clean-css pass drops nested rules and
+   can swallow the next container query along with them. */
+@media (max-width: 600px), (pointer: coarse) {
+  @container memeloop-chat (max-width: 480px) {
+    .memeloop-tw-chat .MuiBox-root:has(> button[aria-haspopup="dialog"] + .MuiBox-root) {
+      flex-wrap: wrap;
+      gap: 0;
+      padding: 4px 6px;
+    }
+
+    .memeloop-tw-chat .MuiBox-root:has(> button[aria-haspopup="dialog"] + .MuiBox-root) > .MuiIconButton-root {
+      flex: 0 0 44px;
+      min-height: 44px;
+    }
+
+    /* Reserve space for a readable title, even with all three navigation
+       buttons. Let an extension link move to the next row instead. */
+    .memeloop-tw-chat button[aria-haspopup="dialog"] + .MuiBox-root {
+      flex: 1 1 min(9rem, max(0px, 100% - 132px));
+      padding-inline: 4px;
+      box-sizing: border-box;
+    }
+
+    .memeloop-tw-chat button[aria-haspopup="dialog"] + .MuiBox-root > .MuiTypography-h6 {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      font-size: 1.125rem;
+      line-height: 1.25;
+    }
+
+    .memeloop-tw-chat .MuiBox-root:has(> button[aria-haspopup="dialog"] + .MuiBox-root) > .memeloop-tw-slot {
+      margin-inline-start: auto;
+      min-width: 0;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .memeloop-tw-chat .MuiBox-root:has(> button[aria-haspopup="dialog"] + .MuiBox-root) > .memeloop-tw-slot p { margin-block: 0; }
+  }
+}
+
+/* Size the shared dropdowns by the embedding chat, including sidebar embeds.
+   SelectorRings owns its own geometry and never receives this class. */
+@container memeloop-chat (max-width: 800px) {
+  .memeloop-tw-chat .memeloop-tw-pickers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 8px;
+    padding-block-start: 4px;
+  }
+
+  .memeloop-tw-pickers > .MuiAutocomplete-root {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .memeloop-tw-pickers > .MuiAutocomplete-root:first-child:nth-last-of-type(odd),
+  .memeloop-tw-pickers > [role="alert"] {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+
+  /* MUI injects its popup-icon spacing after TW styles. Keep the entire
+     44px button beside the input without padding the text twice. */
+  .memeloop-tw-pickers .MuiAutocomplete-root .MuiAutocomplete-inputRoot.MuiOutlinedInput-root {
+    min-height: 44px;
+    padding-inline: 0 44px;
+  }
+
+  .memeloop-tw-pickers .MuiAutocomplete-root .MuiAutocomplete-inputRoot.MuiOutlinedInput-root .MuiAutocomplete-input {
+    min-width: 0;
+    padding-inline: 6px 0;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+  }
+
+  .memeloop-tw-pickers .MuiAutocomplete-root .MuiAutocomplete-inputRoot .MuiAutocomplete-endAdornment {
+    inset-inline: auto 0;
+  }
+
+  .memeloop-tw-pickers .MuiAutocomplete-popupIndicator {
+    margin: 0;
+    width: 44px;
+    height: 44px;
+  }
+
+  .memeloop-tw-chat :is([data-testid="agent-attach-button"], [data-testid="agent-send-button"],
+    [data-testid="agent-stop-button"], [data-testid="agent-send-mode-button"]) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* When the right side has more than one action, put the pickers above
+   the button row. The shell already wraps below this breakpoint. */
+@container memeloop-chat (max-width: 480px) {
+  .memeloop-tw-chat form > .MuiPaper-root:has(.memeloop-tw-pickers) {
+    padding-inline: 4px;
+  }
+
+  .memeloop-tw-chat form > .MuiPaper-root > div:has(.memeloop-tw-pickers) {
+    justify-content: space-between;
+  }
+
+  .memeloop-tw-chat form > .MuiPaper-root > div:has([data-testid="agent-send-mode-button"], [data-testid="agent-stop-button"])
+    > div:has(.memeloop-tw-pickers) {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+
+@container memeloop-chat (max-width: 344px) {
+  .memeloop-tw-chat form > .MuiPaper-root > div > div:has(.memeloop-tw-pickers) {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+
+.memeloop-tw-picker-options.MuiAutocomplete-popper {
+  min-width: min(15rem, 94vw);
+  max-width: 94vw;
+}
+
+.memeloop-tw-picker-options .MuiAutocomplete-listbox .MuiAutocomplete-option {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.memeloop-tw-prompt .MuiDialogActions-root {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .memeloop-tw-binding .MuiDialog-paper { margin: 12px; width: calc(100% - 24px); max-height: calc(100% - 24px); }
+  .memeloop-tw-binding .MuiAutocomplete-inputRoot.MuiOutlinedInput-root { padding-inline-end: 48px; }
+  .memeloop-tw-binding .MuiAutocomplete-inputRoot .MuiAutocomplete-endAdornment { inset-inline: auto 2px; }
+  .memeloop-tw-binding .MuiAutocomplete-popupIndicator { margin: 0; min-width: 44px; min-height: 44px; }
+  .memeloop-tw-binding .MuiChip-root { height: auto; }
+  .memeloop-tw-binding .MuiChip-label { white-space: normal; overflow-wrap: anywhere; }
+
+  .memeloop-tw-prompt .MuiDialog-paper {
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .memeloop-tw-prompt .MuiDialogTitle-root { padding: 12px 16px; }
+  .memeloop-tw-prompt .MuiDialogContent-root { padding: 12px; }
+  .memeloop-tw-prompt .MuiDialogActions-root { padding: 8px 12px; }
+  .memeloop-tw-prompt .MuiButton-root,
+  .memeloop-tw-binding .MuiButton-root {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 8px;
+    text-transform: none;
+    line-height: 1.3;
+  }
+  .memeloop-tw-prompt .MuiIconButton-root { min-width: 44px; min-height: 44px; }
+  .memeloop-tw-prompt .MuiTab-root { min-width: 0; padding-inline: 12px; }
+
+  /* RJSF's default array layout reserves a third of the row for its buttons.
+     Put them below the item, and don't stack padding on nested prompt cards. */
+  .memeloop-tw-prompt .MuiCard-root > .MuiBox-root { padding: 4px 8px; }
+  .memeloop-tw-prompt .MuiGrid-container > .MuiGrid-root { width: 100%; min-width: 0; }
+  .memeloop-tw-prompt .MuiGrid-container > .MuiGrid-root + .MuiGrid-root {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0;
+  }
+  .memeloop-tw-prompt .MuiGrid-root > .MuiBox-root { margin-bottom: 0; }
+  .memeloop-tw-prompt .MuiGrid-root .MuiPaper-elevation > .MuiBox-root { padding: 0; }
+  .memeloop-tw-prompt .MuiCardContent-root { padding: 8px; }
+  .memeloop-tw-prompt .MuiTextField-root { width: 100%; min-width: 0; }
+  .memeloop-tw-prompt .MuiInputBase-root { min-height: 44px; }
+  .memeloop-tw-prompt textarea:not([aria-hidden]) { min-height: 7rem; }
+  .memeloop-tw-prompt [data-testid="prompt-execution-inspector"] > .MuiBox-root {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
 }
 
 .memeloop-tw-chat--full {
@@ -106,38 +269,6 @@ type: text/css
 
 }
 
-@container memeloop-chat (max-width: 30rem) {
-  .memeloop-tw-chat__selectors {
-    align-items: stretch;
-    flex-basis: 100%;
-    flex-direction: column;
-  }
-
-  .memeloop-tw-chat__selector {
-    flex: 0 0 auto;
-  }
-
-  .memeloop-tw-chat__selector > span {
-    flex: 0 0 4.5rem;
-  }
-
-  .memeloop-tw-chat__selector select {
-    max-width: none;
-  }
-
-}
-
-[dir="rtl"] .memeloop-tw-chat__selectors,
-[dir="rtl"] .memeloop-tw-chat__selector {
-  direction: rtl;
-}
-
-@media (pointer: coarse) {
-  .memeloop-tw-chat__selector select {
-    min-height: 44px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .memeloop-tw-chat *,
   .memeloop-tw-chat *::before,
@@ -146,7 +277,6 @@ type: text/css
   }
 }
 
-.memeloop-tw-host { flex-direction: column; }
 .memeloop-tw-related-chats { padding: 0.5rem; overflow-wrap: anywhere; }
 .memeloop-tw-related-chats ol { padding-inline-start: 1.5rem; margin-block: 0.25rem; }
 .memeloop-tw-related-chats a { display: inline-block; padding-block: 0.3rem; }
