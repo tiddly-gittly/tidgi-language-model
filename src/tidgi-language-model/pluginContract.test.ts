@@ -9,7 +9,7 @@ describe('TidGi Language Model MemeLoop integration contract', () => {
   it('upgrades the existing plugin identity in place', () => {
     const manifest = JSON.parse(read('plugin.info')) as Record<string, unknown>;
     expect(manifest.title).toBe('$:/plugins/linonetwo/tidgi-language-model');
-    expect(manifest.version).toBe('0.4.0');
+    expect(manifest.version).toBe('0.5.0');
     expect(manifest.list).toBe('readme SidebarTab');
     expect(read('tiddlywiki-ui/SidebarTab.tid')).toContain('title: $:/plugins/linonetwo/tidgi-language-model/SidebarTab');
   });
