@@ -12,7 +12,7 @@ is needed for this local plugin. Restart the Wiki and reload its view.
 1. Open `$:/plugins/linonetwo/board/readme`. You should see three fictional
    cards. Bind a saved conversation to that Wiki, choose **Picnic board / 野餐看板**
    in Workflow and review the source and permissions before approval. Use your
-   configured model. Selecting the loop does not run any tool.
+   configured model. Selecting the workflow does not run any tool.
 2. Ask: “Call `board_list` and pass its cards to `board_summary`. Do not edit.”
    Expect `todo: 1, doing: 1, done: 1`. Review each tool when prompted.
 3. Ask: “Set the map card to done with `board_set_status`, then list again.”
@@ -25,6 +25,10 @@ is needed for this local plugin. Restart the Wiki and reload its view.
    Reload the view to clear the star. A missing or out-of-sync view fails
    without falling back to the server. `board_summary` runs in a script
    Worker, not in that view.
+
+`Workflow.mjs.meta` declares `$:/tags/AI/Workflow` and `ai-workflow: mjs@1`.
+The script requests the main Persona tree followed by tool guides through
+`capabilities.promptTemplate: ['persona', 'toolGuides']`. It does not grant tools.
 
 The plugin ID is `$:/plugins/linonetwo/board`. Pass it as `pluginTitle` to
 `wiki_plugin_guide` to inspect the filter and instructions. `board_list({})`
@@ -61,6 +65,10 @@ TidGi Language Model 聊天界面。先停止 Wiki，把整个 `examples/board` 
    读取 `$:/temp/linonetwo/board/highlight`。刷新视图即可清除星标。
    视图缺失或版本不一致会报错，不回退到服务端。`board_summary` 在独立的
    脚本 Worker 中执行，不在这个视图里运行。
+
+`Workflow.mjs.meta` 中的 `$:/tags/AI/Workflow` 声明条目必须设置 `ai-workflow: mjs@1`。
+脚本通过 `capabilities.promptTemplate: ['persona', 'toolGuides']` 依次引入
+Persona 主提示词树和工具指南；这不会授予工具权限。
 
 把插件 ID `$:/plugins/linonetwo/board` 作为 `pluginTitle` 传给 `wiki_plugin_guide`，
 即可读取过滤器和操作说明。`board_list({})` 的底层返回值为 `{result:{cards}}`，

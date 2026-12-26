@@ -1,22 +1,23 @@
-import type { AgentModelConfig } from 'memeloop';
+import type { AgentModelConfig, PersonaContributions } from 'memeloop';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDesktopWikiAgentHostAdapter, WIKI_AGENT_HOST_LIMITS, WikiAgentHostUnavailableError } from './hostAdapter';
 
 interface TestAgentDefinition {
   id: string;
   name?: string;
-  agentFrameworkConfig?: Record<string, unknown>;
+  workflowInputs?: Readonly<Record<string, string>>;
+  contributions?: PersonaContributions;
 }
 
 interface TestAgentDefinitionService {
   getAgentDefs: () => Promise<readonly TestAgentDefinition[]>;
-  getAgentDef: (definitionId?: string) => Promise<TestAgentDefinition | undefined>;
+  getAgentDef: (definitionId?: string, conversationId?: string) => Promise<TestAgentDefinition | undefined>;
 }
 
 interface TestAgentMetadata {
   id: string;
   agentDefId?: string;
-  agentFrameworkConfig?: Record<string, unknown>;
+  workflowInputs?: Readonly<Record<string, string>>;
   modelConfig?: AgentModelConfig;
 }
 
@@ -140,7 +141,7 @@ describe('Desktop Wiki agent host adapter', () => {
     const definitions = Array.from({ length: WIKI_AGENT_HOST_LIMITS.agentDefinitions + 20 }, (_, index) => ({
       id: `definition-${index}`,
       name: `Definition ${index}`,
-      agentFrameworkConfig: {},
+      contributions: { prompts: [] },
     }));
     definitions.splice(1, 0, definitions[0]);
     const routes = Array.from({ length: WIKI_AGENT_HOST_LIMITS.modelOptions + 20 }, (_, index) => ({
@@ -255,17 +256,17 @@ describe('Desktop Wiki agent host adapter', () => {
     expect(updateAgent).toHaveBeenCalledTimes(1);
   });
 
-  it('loads the effective prompt configuration without exposing persistence to the Wiki view', async () => {
+  it('resolves one workflow input from the conversation before the bound definition', async () => {
     const getAgentMetadata = vi.fn()
       .mockResolvedValueOnce({
         id: 'agent-1',
         agentDefId: 'definition-1',
-        agentFrameworkConfig: { prompts: [{ id: 'instance' }] },
+        workflowInputs: { topic: 'instance' },
       })
-      .mockResolvedValueOnce({ id: 'agent-2', agentDefId: 'definition-2' });
+      .mockResolvedValueOnce({ id: 'agent-2', agentDefId: 'definition-2', workflowInputs: { unrelated: 'local' } });
     const getAgentDef = vi.fn(async () => ({
       id: 'definition-2',
-      agentFrameworkConfig: { prompts: [{ id: 'definition' }] },
+      workflowInputs: { topic: 'definition' },
     }));
     setService('agentDefinition', { getAgentDefs: vi.fn(), getAgentDef });
     setService('agentInstance', { getAgentMetadata, createAgent: vi.fn(), updateAgent: vi.fn() });
@@ -274,30 +275,32 @@ describe('Desktop Wiki agent host adapter', () => {
     setService('deepLink', { openDeepLink: vi.fn() });
     const adapter = createDesktopWikiAgentHostAdapter();
 
-    await expect(adapter.getAgentFrameworkConfig(
+    await expect(adapter.getWorkflowInput(
       'agent-1',
       'definition-1',
+      'topic',
       { signal: new AbortController().signal },
-    )).resolves.toEqual({ prompts: [{ id: 'instance' }] });
+    )).resolves.toBe('instance');
     expect(getAgentDef).not.toHaveBeenCalled();
 
-    await expect(adapter.getAgentFrameworkConfig(
+    await expect(adapter.getWorkflowInput(
       'agent-2',
       'definition-2',
+      'topic',
       { signal: new AbortController().signal },
-    )).resolves.toEqual({ prompts: [{ id: 'definition' }] });
-    expect(getAgentDef).toHaveBeenCalledWith('definition-2');
+    )).resolves.toBe('definition');
+    expect(getAgentDef).toHaveBeenCalledWith('definition-2', 'agent-2');
   });
 
-  it('preserves an explicitly empty instance framework config', async () => {
+  it('preserves an explicitly empty conversation input and rejects a stale definition', async () => {
     const getAgentMetadata = vi.fn(async () => ({
       id: 'agent-empty',
       agentDefId: 'definition-empty',
-      agentFrameworkConfig: {},
+      workflowInputs: { topic: '' },
     }));
     const getAgentDef = vi.fn(async () => ({
       id: 'definition-empty',
-      agentFrameworkConfig: { prompts: [{ id: 'definition' }] },
+      workflowInputs: { topic: 'definition' },
     }));
     setService('agentDefinition', { getAgentDefs: vi.fn(), getAgentDef });
     setService('agentInstance', { getAgentMetadata, createAgent: vi.fn(), updateAgent: vi.fn() });
@@ -306,13 +309,16 @@ describe('Desktop Wiki agent host adapter', () => {
     setService('deepLink', { openDeepLink: vi.fn() });
     const adapter = createDesktopWikiAgentHostAdapter();
 
-    const config = await adapter.getAgentFrameworkConfig(
+    const input = await adapter.getWorkflowInput(
       'agent-empty',
       'definition-empty',
+      'topic',
       { signal: new AbortController().signal },
     );
 
-    expect(config).toEqual({});
+    expect(input).toBe('');
+    await expect(adapter.getWorkflowInput('agent-empty', 'different', 'topic', { signal: new AbortController().signal }))
+      .rejects.toBeInstanceOf(WikiAgentHostUnavailableError);
     expect(getAgentDef).not.toHaveBeenCalled();
   });
 

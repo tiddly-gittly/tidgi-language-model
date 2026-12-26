@@ -1,5 +1,7 @@
+import { deepEquals } from '@rjsf/utils';
 import {
-  type AgentFrameworkConfig,
+  assertPersonaContributions,
+  type PersonaContributions,
   type PromptPreviewAuditDetailChunk,
   type PromptPreviewAuditDetailRequest,
   type PromptPreviewAuditPage,
@@ -8,13 +10,13 @@ import {
   PromptPreviewController,
   type PromptPreviewPreparedExecution,
   type PromptPreviewPrepareRequest,
+  resolvePromptSource,
 } from 'memeloop';
-import { mergeAgentToolsIntoFrameworkConfig } from 'memeloop/tools';
 import { createSecureBrowserUuid } from './hostBindings';
 import { getWikiAgentHost, type WikiAgentDesktopHost } from './hostEnvironment';
 
 type Instance = NonNullable<WikiAgentDesktopHost['agentInstance']>;
-export interface WikiPromptBridge extends Pick<Instance, 'getAgentMetadata' | 'updateAgent' | 'getFrameworkConfigSchema'> {
+export interface WikiPromptBridge extends Pick<Instance, 'getAgentMetadata' | 'updateAgent' | 'getPersonaContributionsSchema'> {
   preparePromptPreviewExecutionModelRequest(input: PromptPreviewPrepareRequest): Promise<PromptPreviewPreparedExecution>;
   cancelPromptPreview(requestId: string, conversationId: string): Promise<void>;
   getPromptPreviewAuditPage(input: PromptPreviewAuditPageRequest): Promise<PromptPreviewAuditPage>;
@@ -42,27 +44,36 @@ export async function readWikiPrompt(
   const agent = await instance.getAgentMetadata(conversationId);
   signal.throwIfAborted();
   if (agent?.id !== conversationId || agent.agentDefId !== definitionId) throw new Error('wiki_prompt_binding_changed');
-  const definition = await definitions.getAgentDef(definitionId);
+  const definition = await definitions.getAgentDef(definitionId, conversationId);
   signal.throwIfAborted();
   if (!definition || definition.id !== definitionId) throw new Error('wiki_prompt_definition_missing');
-  const config = mergeAgentToolsIntoFrameworkConfig(agent.agentFrameworkConfig ?? definition.agentFrameworkConfig, definition.agentTools);
-  const framework = definition.agentFrameworkID ?? definition.loopId ?? 'agent-tool-loop';
-  return { config, framework };
+  if (definition.contributions !== undefined) assertPersonaContributions(definition.contributions);
+  if (agent.contributions !== undefined) assertPersonaContributions(agent.contributions);
+  return { workflow: definition.workflow, inherited: definition.contributions, overrides: agent.contributions };
 }
 
-/** Re-read the effective config before writing so a stale editor cannot replace another edit. */
+export type WikiPromptSnapshot = Awaited<ReturnType<typeof readWikiPrompt>>;
+
+/** Inheritance is for display only. Never write host defaults, inputs or grants back to the conversation. */
+export function visibleContributions({ inherited, overrides }: WikiPromptSnapshot) {
+  return resolvePromptSource({ contributions: inherited }, { contributions: overrides }).contributions;
+}
+
+/** An explicit override equal to a default is still a change to the saved state. */
 export async function saveWikiPrompt(
   ports: WikiPromptPorts,
   conversationId: string,
   definitionId: string,
-  original: AgentFrameworkConfig,
-  config: AgentFrameworkConfig,
+  original: WikiPromptSnapshot,
+  contributions: PersonaContributions,
   signal: AbortSignal,
 ) {
+  assertPersonaContributions(contributions);
   const current = await readWikiPrompt(ports, conversationId, definitionId, signal);
   signal.throwIfAborted();
-  if (JSON.stringify(current.config) !== JSON.stringify(original)) throw new Error('wiki_prompt_config_changed');
-  await ports.instance.updateAgent(conversationId, { agentFrameworkConfig: config });
+  // Persistence may reorder object keys, but tree order and explicit empty overrides matter.
+  if (!deepEquals(current, original)) throw new Error('wiki_prompt_config_changed');
+  await ports.instance.updateAgent(conversationId, { contributions });
   signal.throwIfAborted();
 }
 
@@ -86,7 +97,7 @@ export function createWikiPromptController(instance: WikiPromptBridge) {
         void instance.releasePromptPreviewAuditSession(request).catch(() => undefined);
       },
     },
-    async prepareExecutionModelRequest(conversationId, _config, { inputText, signal }) {
+    async prepareExecutionModelRequest(conversationId, _contributions, { inputText, signal, source }) {
       signal.throwIfAborted();
       const requestId = createSecureBrowserUuid();
       const cancel = () => {
@@ -97,7 +108,7 @@ export function createWikiPromptController(instance: WikiPromptBridge) {
         // The host resolves saved prompts and history. Return even a late handle
         // to Core so it can release that exact session instead of leaking it.
         return await instance.preparePromptPreviewExecutionModelRequest({
-          requestId, conversationId, ...(inputText?.trim() ? { inputText } : {}),
+          requestId, conversationId, ...(source ? { source } : inputText?.trim() ? { inputText } : {}),
         });
       } finally {
         signal.removeEventListener('abort', cancel);

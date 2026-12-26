@@ -13,6 +13,7 @@ import type {
   AgentDeviceRpcRetryTurnRequest,
   AgentDeviceRpcRetryTurnResponse,
   AgentDeviceRpcRunTurnRequest,
+  AgentInstanceClient,
   AgentModelConfig,
   AgentRunError,
   AgentRuntimeView,
@@ -86,7 +87,7 @@ export interface WikiAgentDesktopHost {
       conversationId: string; expectedDefinitionId: string; tabId: null; workspaceId: string; currentKey: string; targetKey: string;
     }): Promise<boolean>;
     getAgentDefs(): Promise<readonly AgentDefinition[]>;
-    getAgentDef(definitionId: string): Promise<AgentDefinition | undefined>;
+    getAgentDef(definitionId: string, conversationId?: string): Promise<AgentDefinition | undefined>;
   };
   agentBrowser?: {
     switchChatAssistant(request: {
@@ -111,10 +112,10 @@ export interface WikiAgentDesktopHost {
     pauseGoal?: GoalClient['pause'];
     resumeGoal?: GoalClient['resume'];
     completeGoal?: GoalClient['complete'];
-    updateAgent(agentId: string, data: Partial<AgentDefinition>): Promise<AgentRuntimeView>;
+    updateAgent(agentId: string, data: Parameters<AgentInstanceClient['updateAgent']>[1]): Promise<AgentRuntimeView>;
     cancelAgent(agentId: string): Promise<void>;
     deleteAgent(agentId: string): Promise<void>;
-    getFrameworkConfigSchema(frameworkId: string): Promise<Record<string, unknown>>;
+    getPersonaContributionsSchema(): Promise<Record<string, unknown>>;
     getAgentMessagePage(conversationId: string, options: AgentConversationMessagePageOptions): Promise<AgentConversationMessagePage>;
     getAgentMessageWindowAround(request: AgentConversationMessageWindowRequest): Promise<AgentConversationMessageWindowResult>;
     getAgentConversationTimelinePage(conversationId: string, options: GetConversationTimelinePageOptions): Promise<ConversationTimelinePage>;

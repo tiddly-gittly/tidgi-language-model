@@ -1,6 +1,5 @@
 import type {
   AgentDefinition,
-  AgentFrameworkConfig,
   AgentInstanceClient,
   AgentModelConfig,
   AgentRunErrorSettingTarget,
@@ -64,7 +63,7 @@ export interface WikiAgentHostAdapter {
   listAgentDefinitions(options: { signal: AbortSignal }): Promise<readonly AgentDefinition[]>;
   createAgent(definition: AgentDefinition, options: { signal: AbortSignal }): ReturnType<AgentInstanceClient['createAgent']>;
   getAgentDefinition(definitionId: string, options: { signal: AbortSignal }): Promise<AgentDefinition | undefined>;
-  getAgentFrameworkConfig(agentId: string, definitionId: string, options: { signal: AbortSignal }): Promise<AgentFrameworkConfig | undefined>;
+  getWorkflowInput(conversationId: string, definitionId: string, inputId: string, options: Call): Promise<string | undefined>;
   getModelConfig(agentId: string, definitionId: string, options: { signal: AbortSignal }): Promise<AgentModelConfig | undefined>;
   listProviderAccounts(options: { signal: AbortSignal }): Promise<readonly ProviderAccountConfig[]>;
   getProviderCatalog(options: { signal: AbortSignal }): Promise<ModelCatalog>;
@@ -190,17 +189,17 @@ export function createDesktopWikiAgentHostAdapter(): WikiAgentHostAdapter {
       return definition;
     },
 
-    async getAgentFrameworkConfig(agentId, definitionId, { signal }) {
+    async getWorkflowInput(conversationId, definitionId, inputId, { signal }) {
       throwIfAborted(signal);
       const service = assertReady();
-      const instance = await requireAgentInstance(service).getAgentMetadata(agentId);
+      const instance = await requireAgentInstance(service).getAgentMetadata(conversationId);
       throwIfAborted(signal);
-      if (instance?.agentFrameworkConfig !== undefined) {
-        return instance.agentFrameworkConfig;
-      }
-      const definition = await requireAgentDefinition(service).getAgentDef(instance?.agentDefId || definitionId);
+      if (instance?.id !== conversationId || instance.agentDefId !== definitionId) throw new WikiAgentHostUnavailableError();
+      if (instance.workflowInputs && Object.hasOwn(instance.workflowInputs, inputId)) return instance.workflowInputs[inputId];
+      const definition = await requireAgentDefinition(service).getAgentDef(definitionId, conversationId);
       throwIfAborted(signal);
-      return definition?.agentFrameworkConfig;
+      if (definition?.id !== definitionId) throw new WikiAgentHostUnavailableError();
+      return definition.workflowInputs && Object.hasOwn(definition.workflowInputs, inputId) ? definition.workflowInputs[inputId] : undefined;
     },
 
     async getModelConfig(agentId, definitionId, { signal }) {
@@ -365,12 +364,9 @@ function desktopComposer(): WikiComposerHost {
       const instance = requireAgentInstance(service);
       const agent = await instance.getAgentMetadata(conversationId);
       signal.throwIfAborted();
-      if (!agent || agent.agentDefId !== definitionId) throw new WikiAgentHostUnavailableError();
-      const config = agent.agentFrameworkConfig ?? (await requireAgentDefinition(service).getAgentDef(definitionId))?.agentFrameworkConfig ??
-        { prompts: [], plugins: [] };
-      signal.throwIfAborted();
+      if (agent?.id !== conversationId || agent.agentDefId !== definitionId) throw new WikiAgentHostUnavailableError();
       await instance.updateAgent(conversationId, {
-        agentFrameworkConfig: { ...config, workflowInputs: { ...config.workflowInputs, [id]: text } },
+        workflowInputs: { ...agent.workflowInputs, [id]: text },
       });
       signal.throwIfAborted();
     },

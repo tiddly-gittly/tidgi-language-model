@@ -1,15 +1,58 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const directory = resolve(process.cwd(), 'src/tidgi-language-model');
 const read = (name: string) => readFileSync(resolve(directory, name), 'utf8');
 
 describe('TidGi Language Model MemeLoop integration contract', () => {
+  it('declares the board as an MJS workflow using the main Persona tree and tool guides', async () => {
+    const fields = read('../../examples/board/Workflow.mjs.meta');
+    expect(fields).toMatch(/^tags: \$:\/tags\/AI\/Workflow\r?$/m);
+    expect(fields).toMatch(/^ai-workflow: mjs@1\r?$/m);
+    expect(fields).not.toMatch(/^loop-id:/m);
+    const path = '../../examples/board/Workflow.mjs';
+    const workflow: unknown = await import(path);
+    expect(workflow).toMatchObject({ capabilities: { inbox: true, promptTemplate: ['persona', 'toolGuides'] } });
+  });
+
+  it.each(['cancelled', 'error'])('reports an interrupted board turn as %s before cleanup', async reason => {
+    const path = '../../examples/board/Workflow.mjs';
+    const failure = new Error('Interrupted');
+    const state = {};
+    const context = {
+      input: {}, createState: () => state, startTurn: async () => ({ action: 'continue' }),
+      freezeInbox: vi.fn(), isCancelled: () => reason === 'cancelled', stopTurn: vi.fn(),
+      runIteration: () => { throw failure; },
+    };
+    const { default: run } = await import(path) as { default: (ctx: typeof context) => AsyncGenerator };
+    await expect(run(context).next()).rejects.toBe(failure);
+    expect(context.freezeInbox).toHaveBeenCalledExactlyOnceWith(state);
+    expect(context.stopTurn.mock.calls).toEqual([[state, reason], [state]]);
+  });
+
+  it('uses the asynchronous child tool list and never calls an absent board tool', async () => {
+    const path = '../../examples/board/tools/Summary.mjs';
+    const tools = { list: vi.fn().mockResolvedValue([]), call: vi.fn() };
+    const { default: summarize } = await import(path) as { default: (context: { input: object; tools: typeof tools }) => Promise<unknown> };
+    await expect(summarize({ input: {}, tools })).rejects.toThrow('Pass the cards array');
+    expect(tools.call).not.toHaveBeenCalled();
+    const cards = [{ id: 'map', status: 'doing' }];
+    tools.list.mockResolvedValue([{ name: 'board_list' }]);
+    tools.call.mockResolvedValue({ cards });
+    await expect(summarize({ input: {}, tools })).resolves.toEqual({ total: 1, todo: 0, doing: 1, done: 0 });
+    expect(tools.call).toHaveBeenCalledExactlyOnceWith('board_list', {});
+    await expect(summarize({ input: { cards: [] }, tools })).resolves.toEqual({ total: 0, todo: 0, doing: 0, done: 0 });
+    expect(tools.list).toHaveBeenCalledTimes(2);
+    expect(tools.call).toHaveBeenCalledOnce();
+  });
+
   it('upgrades the existing plugin identity in place', () => {
     const manifest = JSON.parse(read('plugin.info')) as Record<string, unknown>;
     expect(manifest.title).toBe('$:/plugins/linonetwo/tidgi-language-model');
-    expect(manifest.version).toBe('0.5.0');
+    const project = JSON.parse(read('../../package.json')) as Record<string, unknown>;
+    expect(manifest.version).toBe('0.6.0');
+    expect(project.version).toBe(manifest.version);
     expect(manifest.list).toBe('readme SidebarTab');
     expect(read('tiddlywiki-ui/SidebarTab.tid')).toContain('title: $:/plugins/linonetwo/tidgi-language-model/SidebarTab');
   });

@@ -3,6 +3,6 @@ type: application/javascript
 tags: $:/tags/AI/Workflow
 caption: Picnic board / 野餐看板
 description: Chat about the sample board using the conversation's approved tools. / 通过会话已授权的工具操作示例看板。
-loop-id: agent-tool-loop
+ai-workflow: mjs@1
 version: 1.0.0
 permissions: Model requests and conversation tools; only board_set_status changes sample cards.

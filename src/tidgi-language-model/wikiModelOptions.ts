@@ -36,7 +36,7 @@ export function projectModelOptions(
   const providers = indexById(catalog?.providers ?? []);
   const models = new Map<Provider, Map<string, Model>>();
   for (const wiki of wikiProviders) {
-    // Credentials belong to the Wiki host, even when a paired peer runs the loop.
+    // Credentials belong to the Wiki host, even when a paired peer runs the workflow.
     for (const { modelId, wireModelId } of wiki.models) {
       const value = { providerId: wiki.providerId, modelId, ...(localPeerId && { ownerPeerId: localPeerId }) };
       const key = modelKey(value);

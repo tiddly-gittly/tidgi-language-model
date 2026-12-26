@@ -1,6 +1,7 @@
 // A turn uses the host's model, tool approvals, cancellation and event stream.
 // Selecting the workflow never changes a card or starts a tool on its own.
-export const capabilities = { inbox: true };
+/** @satisfies {import('memeloop').LoopScriptCapabilities} */
+export const capabilities = { inbox: true, promptTemplate: ['persona', 'toolGuides'] };
 
 /** @param {import('memeloop/loop-api').AgentToolLoopScriptContext} ctx */
 export default async function* picnicBoard(ctx) {
@@ -16,7 +17,7 @@ export default async function* picnicBoard(ctx) {
       if (iteration.action === 'stop') return;
     }
   } catch (error) {
-    await ctx.stopTurn(state, 'error');
+    await ctx.stopTurn(state, ctx.isCancelled() ? 'cancelled' : 'error');
     throw error;
   } finally {
     await ctx.stopTurn(state);

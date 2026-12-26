@@ -312,9 +312,9 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
           return;
         }
         perform(async call => {
-          const config = await hostAdapter.getAgentFrameworkConfig(conversationId, definitionId, call);
+          const value = await hostAdapter.getWorkflowInput(conversationId, definitionId, action.id, call);
           call.signal.throwIfAborted();
-          setEditing({ kind: 'input', action, value: config?.workflowInputs?.[action.id] ?? '' });
+          setEditing({ kind: 'input', action, value: value ?? '' });
         }, labels.operationError, false);
       },
     });
