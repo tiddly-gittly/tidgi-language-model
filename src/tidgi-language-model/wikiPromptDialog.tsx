@@ -102,7 +102,9 @@ export function WikiPromptDialog({ conversationId, definitionId, draft, initialM
   const treeProps = {
     disabled: saving,
     formFieldsToScrollTo: selectedPath,
-    onFieldReveal: () => { setSelectedPath(undefined); },
+    onFieldReveal: () => {
+      setSelectedPath(undefined);
+    },
   };
   return (
     <Dialog open fullWidth maxWidth='lg' className='memeloop-tw-prompt' onClose={saving ? undefined : onClose}>

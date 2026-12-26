@@ -25,20 +25,32 @@ async function setup() {
     sources: ['system', 'preview-input'],
   });
   const definition = {
-    id: 'def', name: 'Assistant', description: '',
+    id: 'def',
+    name: 'Assistant',
+    description: '',
     workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
     contributions: { prompts: [{ id: 'start', text: 'Original' }] },
-    workflowInputs: { keep: 'yes' }, toolPolicy: { disabledTools: ['shell'] },
+    workflowInputs: { keep: 'yes' },
+    toolPolicy: { disabledTools: ['shell'] },
   };
   const instance = {
     getAgentMetadata: vi.fn().mockResolvedValue({ id: 'chat', agentDefId: 'def' }),
     updateAgent: vi.fn().mockResolvedValue({}),
     getPersonaContributionsSchema: vi.fn().mockResolvedValue({
-      type: 'object', additionalProperties: false,
-      definitions: { prompt: { type: 'object', required: ['id'], properties: {
-        id: { type: 'string', minLength: 1 }, enabled: { type: 'boolean', default: true },
-        text: { type: 'string' }, children: { type: 'array', items: { $ref: '#/definitions/prompt' } },
-      } } },
+      type: 'object',
+      additionalProperties: false,
+      definitions: {
+        prompt: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 1 },
+            enabled: { type: 'boolean', default: true },
+            text: { type: 'string' },
+            children: { type: 'array', items: { $ref: '#/definitions/prompt' } },
+          },
+        },
+      },
       properties: {
         prompts: { type: 'array', items: { $ref: '#/definitions/prompt' } },
         promptTrees: { type: 'object', additionalProperties: { type: 'array', items: { $ref: '#/definitions/prompt' } } },
@@ -155,7 +167,9 @@ describe('Wiki conversation actions', () => {
     const tree = [{ id: 'group', role: 'system' as const, children: [{ id: 'a', text: 'First' }, { id: 'b', text: 'Second' }] }];
     Object.assign(definition, { contributions: { prompts: tree } });
     const agent = {
-      id: 'chat', agentDefId: 'def', contributions: { settings: { z: false, a: 0 }, promptTrees: { rules: tree } },
+      id: 'chat',
+      agentDefId: 'def',
+      contributions: { settings: { z: false, a: 0 }, promptTrees: { rules: tree } },
     };
     instance.getAgentMetadata.mockResolvedValue(agent);
     const original = await readWikiPrompt(ports, 'chat', 'def', signal);
@@ -181,11 +195,13 @@ describe('Wiki conversation actions', () => {
     instance.getAgentMetadata.mockResolvedValue(agent);
     const original = await readWikiPrompt(ports, 'chat', 'def', signal);
     expect(original.overrides?.prompts).toBeUndefined();
-    for (const contributions of [
-      rules([second, first]),
-      rules([first, { ...second, text: 'Changed' }]),
-      { ...agent.contributions, prompts: [] },
-    ]) {
+    for (
+      const contributions of [
+        rules([second, first]),
+        rules([first, { ...second, text: 'Changed' }]),
+        { ...agent.contributions, prompts: [] },
+      ]
+    ) {
       instance.getAgentMetadata.mockResolvedValue({ ...agent, contributions });
       await expect(saveWikiPrompt(ports, 'chat', 'def', original, { prompts: [] }, signal)).rejects.toThrow('wiki_prompt_config_changed');
     }
@@ -202,18 +218,28 @@ describe('Wiki conversation actions', () => {
     Object.assign(definition, { contributions: inherited });
     const overrides = { prompts: [], settings: { amount: 0, active: false, name: '' }, promptTrees: { local: [] } };
     instance.getAgentMetadata.mockResolvedValue({
-      id: 'chat', agentDefId: 'def', contributions: overrides, workflowInputs: { unrelated: 'keep' }, toolPolicy: { disabledTools: ['shell'] },
+      id: 'chat',
+      agentDefId: 'def',
+      contributions: overrides,
+      workflowInputs: { unrelated: 'keep' },
+      toolPolicy: { disabledTools: ['shell'] },
     });
     const snapshot = await readWikiPrompt(wikiPromptPorts()!, 'chat', 'def', new AbortController().signal);
     expect(visibleContributions(snapshot)).toStrictEqual({
-      prompts: [], settings: { inherited: true, ...overrides.settings }, promptTrees: { ...inherited.promptTrees, local: [] },
+      prompts: [],
+      settings: { inherited: true, ...overrides.settings },
+      promptTrees: { ...inherited.promptTrees, local: [] },
     });
     await run('prompt-edit-action');
     const rules = document.querySelector('[data-prompt-slot="rules"]')!;
     expect(rules.querySelectorAll('[data-testid^="prompt-array-item-toggle-"]')).toHaveLength(1);
     expect(document.querySelector('[data-prompt-slot="local"] [data-testid^="prompt-array-item-toggle-"]')).toBeNull();
-    await act(async () => { rules.querySelector<HTMLElement>('[aria-label="Delete subtree"]')!.click(); });
-    await act(async () => { Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Save')!.click(); });
+    await act(async () => {
+      rules.querySelector<HTMLElement>('[aria-label="Delete subtree"]')!.click();
+    });
+    await act(async () => {
+      Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Save')!.click();
+    });
     expect(instance.updateAgent).toHaveBeenCalledExactlyOnceWith('chat', {
       contributions: { ...overrides, promptTrees: { local: [], rules: [] } },
     });
@@ -226,7 +252,9 @@ describe('Wiki conversation actions', () => {
     const { signal } = new AbortController();
     const snapshot = await readWikiPrompt(ports, 'chat', 'def', signal);
     await run('prompt-edit-action');
-    await act(async () => { Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Save')!.click(); });
+    await act(async () => {
+      Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Save')!.click();
+    });
     Object.assign(definition, { workflow: { kind: 'specifier', specifier: './changed.mjs' } });
     await expect(saveWikiPrompt(ports, 'chat', 'def', snapshot, { prompts: [] }, signal)).rejects.toThrow('wiki_prompt_config_changed');
     expect(instance.updateAgent).not.toHaveBeenCalled();
@@ -236,7 +264,9 @@ describe('Wiki conversation actions', () => {
     const { run, instance, definition, refresh } = await setup();
     Object.assign(definition.contributions, { settings: { count: 9 } });
     instance.getAgentMetadata.mockResolvedValue({
-      id: 'chat', agentDefId: 'def', contributions: { settings: { count: 2, active: false } },
+      id: 'chat',
+      agentDefId: 'def',
+      contributions: { settings: { count: 2, active: false } },
     });
     await run('prompt-edit-action');
     const count = () => document.getElementById('root/settings/count') as HTMLInputElement;
@@ -252,7 +282,9 @@ describe('Wiki conversation actions', () => {
     expect(count().value).toBe('9');
     await change('2');
     expect(count().value).toBe('2');
-    await act(async () => { Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Save')!.click(); });
+    await act(async () => {
+      Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Save')!.click();
+    });
     expect(instance.updateAgent).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -262,7 +294,9 @@ describe('Wiki conversation actions', () => {
     const { run, instance, definition } = await setup();
     Object.assign(definition.contributions, { settings: { title: 'Default', inherited: true } });
     instance.getAgentMetadata.mockResolvedValue({
-      id: 'chat', agentDefId: 'def', contributions: { settings: { count: 0, active: false } },
+      id: 'chat',
+      agentDefId: 'def',
+      contributions: { settings: { count: 0, active: false } },
     });
     await run('prompt-edit-action');
     const title = document.getElementById('root/settings/title')!;
@@ -270,7 +304,9 @@ describe('Wiki conversation actions', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(title, '');
       title.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await act(async () => { Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Save')!.click(); });
+    await act(async () => {
+      Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Save')!.click();
+    });
     expect(instance.updateAgent).toHaveBeenCalledExactlyOnceWith('chat', {
       contributions: { settings: { count: 0, active: false, title: '' } },
     });
@@ -284,7 +320,9 @@ describe('Wiki conversation actions', () => {
     const invalid = { prompts: [], toolPolicy: { allowedTools: ['shell'] } };
     await expect(saveWikiPrompt(ports, 'chat', 'def', snapshot, invalid, signal)).rejects.toThrow(TypeError);
     instance.getAgentMetadata.mockResolvedValue({
-      id: 'chat', agentDefId: 'def', contributions: { promptTrees: { rules: [{ id: 'a', children: [{ id: 'a' }] }] } },
+      id: 'chat',
+      agentDefId: 'def',
+      contributions: { promptTrees: { rules: [{ id: 'a', children: [{ id: 'a' }] }] } },
     });
     await expect(readWikiPrompt(ports, 'chat', 'def', signal)).rejects.toThrow(TypeError);
     expect(instance.updateAgent).not.toHaveBeenCalled();

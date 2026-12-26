@@ -311,11 +311,15 @@ export function useWikiComposer({ conversationId, definitionId, hostAdapter, dis
           setEditing({ kind: 'goal' });
           return;
         }
-        perform(async call => {
-          const value = await hostAdapter.getWorkflowInput(conversationId, definitionId, action.id, call);
-          call.signal.throwIfAborted();
-          setEditing({ kind: 'input', action, value: value ?? '' });
-        }, labels.operationError, false);
+        perform(
+          async call => {
+            const value = await hostAdapter.getWorkflowInput(conversationId, definitionId, action.id, call);
+            call.signal.throwIfAborted();
+            setEditing({ kind: 'input', action, value: value ?? '' });
+          },
+          labels.operationError,
+          false,
+        );
       },
     });
   }

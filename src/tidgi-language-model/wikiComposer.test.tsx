@@ -275,7 +275,11 @@ describe('Wiki composer', () => {
     expect((await port.getWorkspace('chat', call)).selected).toBeNull();
     expect(instance.setConversationWorkspace).toHaveBeenCalledTimes(1);
     instance.getAgentMetadata.mockResolvedValue({
-      id: 'chat', agentDefId: 'current', workflowInputs: { existing: 'keep' }, toolPolicy: { disabledTools: ['shell'] }, contributions: { prompts: [] },
+      id: 'chat',
+      agentDefId: 'current',
+      workflowInputs: { existing: 'keep' },
+      toolPolicy: { disabledTools: ['shell'] },
+      contributions: { prompts: [] },
     });
     await port.saveInput('chat', 'current', 'extra', 'hello', call);
     expect(instance.updateAgent).toHaveBeenCalledWith('chat', {

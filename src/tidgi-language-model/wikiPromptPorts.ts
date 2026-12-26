@@ -108,7 +108,9 @@ export function createWikiPromptController(instance: WikiPromptBridge) {
         // The host resolves saved prompts and history. Return even a late handle
         // to Core so it can release that exact session instead of leaking it.
         return await instance.preparePromptPreviewExecutionModelRequest({
-          requestId, conversationId, ...(source ? { source } : inputText?.trim() ? { inputText } : {}),
+          requestId,
+          conversationId,
+          ...(source ? { source } : inputText?.trim() ? { inputText } : {}),
         });
       } finally {
         signal.removeEventListener('abort', cancel);

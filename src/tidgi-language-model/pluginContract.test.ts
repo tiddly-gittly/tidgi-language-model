@@ -21,9 +21,15 @@ describe('TidGi Language Model MemeLoop integration contract', () => {
     const failure = new Error('Interrupted');
     const state = {};
     const context = {
-      input: {}, createState: () => state, startTurn: async () => ({ action: 'continue' }),
-      freezeInbox: vi.fn(), isCancelled: () => reason === 'cancelled', stopTurn: vi.fn(),
-      runIteration: () => { throw failure; },
+      input: {},
+      createState: () => state,
+      startTurn: async () => ({ action: 'continue' }),
+      freezeInbox: vi.fn(),
+      isCancelled: () => reason === 'cancelled',
+      stopTurn: vi.fn(),
+      runIteration: () => {
+        throw failure;
+      },
     };
     const { default: run } = await import(path) as { default: (ctx: typeof context) => AsyncGenerator };
     await expect(run(context).next()).rejects.toBe(failure);
