@@ -53,7 +53,7 @@ function setup() {
       { definitionId: 'current', assistant: 'Current', key: 'one', builtinId: 'builtin:agent-tool-loop/default' },
       { definitionId: 'other', assistant: 'Other', key: 'two' },
     ]),
-    getAgentDef: vi.fn().mockResolvedValue({ agentFrameworkConfig: { prompts: [], plugins: [], workflowInputs: { existing: 'keep' } } }),
+    getAgentDef: vi.fn().mockResolvedValue({ id: 'current', contributions: { prompts: [] }, workflowInputs: { inherited: 'base' } }),
   };
   const browser = {
     switchChatAssistant: vi.fn().mockResolvedValue({ agentId: 'chat', agentDefinitionId: 'other' }),
@@ -274,10 +274,21 @@ describe('Wiki composer', () => {
     instance.getConversationWorkspace.mockResolvedValue(null);
     expect((await port.getWorkspace('chat', call)).selected).toBeNull();
     expect(instance.setConversationWorkspace).toHaveBeenCalledTimes(1);
+    instance.getAgentMetadata.mockResolvedValue({
+      id: 'chat',
+      agentDefId: 'current',
+      workflowInputs: { existing: 'keep' },
+      toolPolicy: { disabledTools: ['shell'] },
+      contributions: { prompts: [] },
+    });
     await port.saveInput('chat', 'current', 'extra', 'hello', call);
     expect(instance.updateAgent).toHaveBeenCalledWith('chat', {
-      agentFrameworkConfig: { prompts: [], plugins: [], workflowInputs: { existing: 'keep', extra: 'hello' } },
+      workflowInputs: { existing: 'keep', extra: 'hello' },
     });
+    await port.saveInput('chat', 'current', 'inherited', '', call);
+    expect(instance.updateAgent).toHaveBeenLastCalledWith('chat', { workflowInputs: { existing: 'keep', inherited: '' } });
+    await expect(port.saveInput('chat', 'other', 'extra', 'wrong', call)).rejects.toThrow();
+    expect(instance.updateAgent).toHaveBeenCalledTimes(2);
   });
 
   it('refreshes the embedded composer when another view changes this conversation workspace', () => {

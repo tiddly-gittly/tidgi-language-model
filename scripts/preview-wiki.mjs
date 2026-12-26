@@ -58,7 +58,8 @@ function installSampleHost() {
   };
   const agent = {
     id, name: 'Field guide', agentDefId: 'research', status: { state: 'completed' },
-    modelConfig: { providerId: 'openai', modelId: models[0] }, agentFrameworkConfig: { prompts: [], plugins: [], workflowInputs: {} },
+    modelConfig: { providerId: 'openai', modelId: models[0] }, workflowInputs: { topic: '' },
+    toolPolicy: { disabledTools: ['shell'] },
   };
   const messages = [
     'Use my survey notes to plan a morning at the estuary. When should we arrive?',
@@ -90,7 +91,14 @@ function installSampleHost() {
       getAIConfig: async () => ({ default: agent.modelConfig }),
     },
     agentDefinition: {
-      getAgentDef: async () => ({ id: 'research', name: 'Research', agentFrameworkConfig: agent.agentFrameworkConfig }),
+      getAgentDef: async () => ({
+        id: 'research', name: 'Research', description: 'A field guide for survey notes.',
+        workflow: { kind: 'builtin', id: 'builtin:agent-tool-loop/default' },
+        contributions: {
+          prompts: [{ id: 'system', role: 'system', text: 'Use the survey notes.' }],
+          promptTrees: { rules: [{ id: 'system', role: 'system', text: 'Stay on the boardwalk.' }] },
+        },
+      }),
       getWorkflowChoices: async () => [
         { definitionId: 'research', key: 'research', assistant: 'Research' },
         { definitionId: 'writing', key: 'writing', assistant: 'Writing' },
@@ -98,6 +106,14 @@ function installSampleHost() {
     },
     agentInstance: {
       getAgents: async () => [agent], getAgentMetadata: async () => agent, updateAgent: async (_, changes) => Object.assign(agent, changes),
+      getPersonaContributionsSchema: async () => {
+        const tree = { type: 'array', items: { $ref: '#/definitions/prompt' } };
+        return {
+          type: 'object', additionalProperties: false,
+          definitions: { prompt: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, children: tree } } },
+          properties: { prompts: tree, promptTrees: { type: 'object', additionalProperties: tree }, settings: { type: 'object' } },
+        };
+      },
       getConversationWorkspace: async () => 'field', getConversationWorkflowCapabilities: async () => ({}),
       getAgentConversationListPage: async () => ({ ...page, total: 1, items: [{ conversationId: id, title: agent.name }] }),
       getAgentMessagePage: async () => ({ ...page, conversationId: id, items: messages }),
@@ -113,10 +129,10 @@ function installSampleHost() {
 }
 
 const html = await wikiHtml();
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const executablePath = process.env.WIKI_PREVIEW_CHROMIUM;
+const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'chrome' }) });
 try {
   const page = await browser.newPage({ viewport: { width: 1250, height: 960 }, deviceScaleFactor: 2, timezoneId: 'UTC', locale: 'en-US', reducedMotion: 'reduce' });
-  page.setDefaultTimeout(6000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.stack));
   page.on('console', message => {
@@ -130,6 +146,7 @@ try {
   await page.route('**/*', route => route.request().url() === 'http://localhost/' ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
   await page.addInitScript(installSampleHost);
   await page.goto('http://localhost/');
+  page.setDefaultTimeout(6000);
   const chat = page.locator('.memeloop-tw-chat--full');
   try {
     await chat.frameLocator('iframe[data-testid="rendered-message"]').last().getByText('Morning field checklist').waitFor();
@@ -153,10 +170,21 @@ try {
     await history.getByText('Field guide', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await history.waitFor({ state: 'hidden' });
+    await chat.getByTestId('agent-attach-button').click();
+    await page.getByTestId('prompt-edit-action').click();
+    const editor = page.getByRole('dialog', { name: 'Edit prompts' });
+    const rules = editor.locator('[data-prompt-slot="rules"]');
+    await rules.getByRole('button', { name: 'Delete subtree' }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+    const saved = await page.evaluate(() => window.service.agentInstance.getAgentMetadata());
+    assert.deepEqual(saved.contributions, { promptTrees: { rules: [] } });
+    assert.deepEqual(saved.toolPolicy, { disabledTools: ['shell'] });
+    assert.deepEqual(saved.workflowInputs, { topic: '' });
     await slot.click();
     await page.locator('.tc-tiddler-frame[data-tiddler-title="Shorebird survey"]').waitFor();
     assert.deepEqual(errors, []);
-    console.log('Verified four messages, four selectors, model selection, chat history, slot context and tiddler navigation.');
+    console.log('Verified four messages, four selectors, model selection, chat history, isolated Persona edits, slot context and tiddler navigation.');
   } catch (error) {
     console.error(errors);
     console.error((await page.locator('body').innerText()).slice(0, 1000));

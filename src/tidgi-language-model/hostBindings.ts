@@ -99,13 +99,9 @@ export function createWikiAgentInstanceClient(): AgentInstanceClient {
         subscription.unsubscribe();
       };
     },
-    async getAgentFrameworkId(agentId, options) {
-      const agent = await this.fetchAgent(agentId, options);
-      return agent.agentDefId;
-    },
-    async getFrameworkConfigSchema(frameworkId, options) {
+    async getWorkflowSchema(_workflow, options) {
       options?.signal?.throwIfAborted();
-      const schema = await requireAgentInstance().getFrameworkConfigSchema(frameworkId);
+      const schema = await requireAgentInstance().getPersonaContributionsSchema();
       options?.signal?.throwIfAborted();
       return schema;
     },

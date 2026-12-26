@@ -8,6 +8,9 @@ follow the wiki's language, text direction and light/dark palette. You can searc
 chat history by title, restore chats from the trash and page through the message
 timeline.
 
+See the [0.6.0 upgrade notes / 版本升级说明](CHANGELOG.md) before upgrading
+the plugin or a custom Wiki workflow.
+
 ![A field guide conversation with a Wikitext checklist, links to notes, and model, workspace, workflow and device selectors](screenshots/wiki-chat.png)
 
 ## Use
@@ -41,15 +44,15 @@ accepted the request, you can switch sidebar tabs and return to the same chat.
 
 | Work | Where it runs |
 | --- | --- |
-| Workflow loop, model requests and conversation storage | TidGi Desktop main process |
+| Workflow execution, model requests and conversation storage | TidGi Desktop main process |
 | Tool scripts and client MJS tools | A worker launched by Desktop |
 | Wiki modules and Wiki-side actions | The workspace's Wiki worker |
 | Page actions, such as opening a tiddler | The workspace's Wiki view |
 
 Desktop keeps background Wiki views active. Putting the whole workspace to
 sleep closes its Wiki worker and view. Keep the workspace awake for tasks that
-need either of them. For a paired execution device, that device runs the agent
-loop; a tool may still depend on its originating Wiki.
+need either of them. A paired execution device runs the workflow, but a tool
+may still depend on its originating Wiki.
 
 Drag one or more tiddlers into the composer to attach the whole selection to the
 next message. Browser files are streamed in bounded chunks to the Desktop
@@ -68,7 +71,7 @@ With local execution, the **Workflow** picker offers compatible Desktop
 definitions and `$:/tags/AI/Workflow` declarations from the primary Wiki
 saved for the conversation. Choosing a different Desktop definition switches
 the assistant. Choosing a Wiki script keeps the current assistant, prompt,
-tools and history. Matching loop types and normalized scripts share a choice.
+tools and history.
 
 The picker appears only if the host supports switching, the current definition
 is eligible and at least one distinct alternative exists. Wait for any running
@@ -82,7 +85,8 @@ directory with all `.meta` files, restart and refresh. Open
 review **Picnic board / 野餐看板** in Workflow, then ask for `board_list`.
 
 The [workflow](examples/board/Workflow.mjs) and its [fields](examples/board/Workflow.mjs.meta)
-form one shadow tiddler. The declaration can instead point `entry` at another
+form one shadow tiddler. Tag the declaration `$:/tags/AI/Workflow` and set
+`ai-workflow: mjs@1`. The declaration can instead point `entry` at another
 source tiddler. Discovery reads fields, not executable TW modules. Review the
 source before approving it. Consent covers that conversation, workspace and
 snapshot; an active pinned turn keeps its version. If the source or origin
@@ -93,6 +97,13 @@ field is descriptive, not an authorization mechanism.
 
 The **viewing Wiki** provides UI slots. The **conversation workspace** provides
 execution extensions. The widget's `tiddler` attribute does not change that binding.
+
+The editor shows the Persona's `contributions` with the conversation's overrides.
+An absent tree inherits its default; `[]` explicitly clears that tree. In MJS,
+`capabilities.promptTemplate` lists `persona` for the main tree (`prompts`),
+`persona:<slot>` for a named tree (`promptTrees[slot]`) and `toolGuides` for
+tool guidance. Include `persona` exactly once. Editing a tree does not grant
+tool access: `toolPolicy` and `workflowInputs` belong to the host, outside the Persona.
 
 - [Prompt entries](examples/board/prompts/) follow TW5 #9378. Use the same
   `plugin` ID on `$:/tags/AI/Prompt/Describe`, `DataSource` and `Actions`.
@@ -245,17 +256,19 @@ pnpm install --frozen-lockfile
 pnpm run check
 pnpm run lint
 pnpm run test:unit
+pnpm run test:tw
 pnpm run build
 ```
 
-Run `pnpm run dev` for the local wiki and `pnpm run test:playwright` for its
-browser smoke tests. The production plugin JSON is written to `dist/`.
+Run `pnpm run dev` for the local wiki. The production plugin JSON is written
+to `dist/`. Run the preview script below for the browser smoke test.
 
 ### Reproduce the previews
 
 With the project dependencies and Google Chrome installed, run this from the
-repository root after `pnpm run build`. If the plugin archive already exists
-in `dist/`, no rebuild is needed.
+repository root after `pnpm run build`. To use an existing Chromium headless
+shell instead, set `WIKI_PREVIEW_CHROMIUM` to its executable path. If the plugin
+archive already exists in `dist/`, no rebuild is needed.
 
 ```sh
 node scripts/preview-wiki.mjs
@@ -266,4 +279,5 @@ headless Chrome using Playwright, the compiled plugin archive, `tw-react` and
 the project's React runtime. It supplies synthetic Desktop services and sample
 messages, so no live model, account or personal browser profile is needed.
 It writes `screenshots/wiki-chat.png` and `screenshots/wiki-picker.png`, then
-checks model selection, chat history and navigation through the header slot.
+checks model selection, chat history, an isolated named-tree override in the
+Persona editor and navigation through the header slot.

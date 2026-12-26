@@ -4,7 +4,7 @@
 export default async function summarize({ input, tools }) {
   let cards = input.cards;
   if (cards === undefined) {
-    if (!tools.list().some(tool => tool.name === 'board_list')) {
+    if (!(await tools.list()).some(tool => tool.name === 'board_list')) {
       throw new Error('Pass the cards array from board_list as input.cards.');
     }
     const listed = /** @type {{cards: Cards} | {result: {cards: Cards}}} */ (await tools.call('board_list', {}));
