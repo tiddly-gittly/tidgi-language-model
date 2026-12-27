@@ -1,8 +1,3 @@
-/*\
-title: $:/plugins/linonetwo/board/list.js
-type: application/javascript
-module-type: tidgi-ai-tool
-\*/
 'use strict';
 
 /**

@@ -105,19 +105,30 @@ An absent tree inherits its default; `[]` explicitly clears that tree. In MJS,
 tool guidance. Include `persona` exactly once. Editing a tree does not grant
 tool access: `toolPolicy` and `workflowInputs` belong to the host, outside the Persona.
 
-- [Prompt entries](examples/board/prompts/) follow TW5 #9378. Use the same
-  `plugin` ID on `$:/tags/AI/Prompt/Describe`, `DataSource` and `Actions`.
-  Only the short description goes in the guide directory. Call
-  `wiki_plugin_guide({"pluginTitle":"$:/plugins/linonetwo/board"})` for filters
-  and instructions.
-- [Tool declarations](examples/board/tools/) use `$:/tags/AI/Tool`, `name`,
-  `description`, an object JSON Schema string in `parameters`, and `kind`.
-  `action` runs a fixed WikiText action and optional plain-text result template
+- [Prompt entries](examples/board/prompts/) use ordinary tiddlers from the
+  [TW5 #9378 proposal](https://github.com/TiddlyWiki/TiddlyWiki5/issues/9378).
+  `$:/tags/AI/Prompt/Describe` introduces the plugin, `DataSource` publishes a
+  `filter`, and `Actions` can contain WikiText action widgets. TW's shadow source
+  identifies the plugin, not a title prefix or a `plugin` field.
+- In script mode, `await tools.search('wiki')` or `await tools.list()` returns
+  summaries. `await tools.describe(name)` gives the full description and available
+  `parameters`. If the host offers `wiki_plugin_guide`, call it like any other
+  tool with `{ operation: 'browse' }`, then use a returned `source` to browse
+  that branch. Searching and reading do not run queries or actions. See the
+  [board walkthrough](examples/board/README.md) for the exact calls.
+- The [JavaScript reader](examples/board/tools/list.js) and its
+  [`.js.meta` fields](examples/board/tools/list.js.meta) form **one** tiddler.
+  Set `type: application/javascript`, `module-type: ai-tool`, `tags: $:/tags/AI/Tool`,
+  `name`, `description`, `language` and an object JSON Schema string in `parameters`.
+  TW registers the module at boot. The host calls `exports.execute` after approval.
+  Use a host that supports this format; do not add a second declaration pointing
+  to the module.
+- Desktop also supports [tool declarations](examples/board/tools/) with
+  `kind: action` or `kind: mjs`. An action runs fixed WikiText and an optional plain-text result template
   in the Wiki process by default. With `location: client`, both run in the
   bound Wiki view after approval, revision checks and argument validation.
   Try `board_highlight({"id":"map"})` for a temporary ★ on the live board.
-  A stale or missing view fails the call. `module` calls `exports.execute`
-  on a boot-registered `tidgi-ai-tool` JS module in the Wiki process.
+  A stale or missing view fails the call.
   `mjs` also uses `client` but runs self-contained source in a Desktop
   script worker, not the browser. Only supplied child tools are callable.
   Pass `{cards}` from `board_list` to `board_summary` when child tools are absent.
